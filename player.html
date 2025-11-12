@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ANI-END - รับชม</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet" />
+    <style>
+        /* ... (Styling remains the same) ... */
+        body {
+            background-color: #111; /* (MODIFIED) เปลี่ยนเป็น bg-black (#111) เหมือน index.html */
+            color: #fff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        
+        /* 1. กล่องแม่ (Parent) - สร้างกรอบ 16:9 */
+        .video-aspect-wrapper {
+            position: relative;
+            padding-bottom: 56.25%; /* 16:9 Aspect Ratio (100% / 16 * 9) */
+            height: 0;
+            overflow: hidden;
+            background-color: #000;
+        }
+        
+        /* 2. กล่องลูก (Child) - ต้องเป็น Absolute เพื่อขยายเต็มกรอบแม่ */
+        #video-player-embed {
+            position: absolute; 
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%; 
+            background-color: #000;
+            display: flex; 
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 3. กล่องหลาน (Grandchild - ตัว Video/Iframe) - ขยายเต็มกร่องลูก */
+        #video-player-embed iframe {
+            /* (FIXED) ใช้ inset: 0 เพื่อบังคับให้ iframe ยึดขอบบน/ล่างอย่างสมบูรณ์ */
+            position: absolute; 
+            inset: 0; /* Shorthand for top: 0; right: 0; bottom: 0; left: 0; */
+            
+            width: 100%;
+            height: 100%;
+            display: block; /* แก้ปัญหาช่องว่างด้านล่างที่อาจเกิดจาก inline element */
+            min-width: initial !important; 
+        }
+        
+        .ep-button.active { 
+            background-color: #00b87c !important; /* (FIX) Added !important */
+            color: #fff !important; /* (FIX) Added !important */
+        }
+        
+        /* Style สำหรับ Thumbnail ในส่วน Related/Grid View */
+        .related-card-title {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: -webkit-box;
+            -webkit-line-clamp: 2; 
+            -webkit-box-orient: vertical;
+            /* (NEW FIX) กำหนด line-height เหมือน index.html */
+            line-height: 1.25; 
+        }
+        
+        /* Style สำหรับ Thumbnail ในส่วน Top 10 */
+        .top10-thumbnail {
+            width: 60px; /* กว้าง 60px */
+            height: 80px; /* สูง 80px */
+            aspect-ratio: 3/4; /* เพื่อให้คล้ายปก */
+            object-fit: cover;
+            flex-shrink: 0;
+        }
+        
+        /* (NEW/MODIFIED) สไตล์สำหรับรายการ 10 อันดับทั้งหมด */
+        .top10-item {
+            display: flex;
+            align-items: center;
+            padding: 8px;
+            background-color: #374151; /* (MODIFIED) เปลี่ยนเป็น gray-700/80 เพื่อให้ดูเป็น card บนพื้นหลัง gray-800 */
+            border-radius: 8px;
+            transition: background-color 0.15s;
+        }
+        .top10-item:hover {
+            background-color: #4b5563; /* gray-600 on hover */
+        }
+        
+        /* (NEW) สไตล์สำหรับข้อความในรายการ 10 อันดับ */
+        .top10-content {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            margin-left: 12px;
+            min-width: 0; /* เพื่อให้ชื่อเรื่องสามารถตัดได้ */
+        }
+        
+        /* (NEW) สไตล์สำหรับป้ายอันดับ (Large Number) */
+        .rank-badge-lg {
+            width: 30px; /* ขนาดใหญ่ขึ้น */
+            height: 80px; /* เท่าความสูงรูปปก */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            margin-right: 12px;
+            
+            font-size: 28px; /* ตัวเลขใหญ่มาก */
+            font-weight: 900;
+            
+            /* (MODIFIED) เปลี่ยนเป็นสีขาวสำหรับอันดับทั่วไป */
+            color: #f3f4f6; 
+            
+            /* (NEW) ใช้ Gradient หรือสีเฉพาะสำหรับ Top 3 */
+            background-clip: text;
+            -webkit-background-clip: text;
+            /* สีเริ่มต้นสำหรับอันดับ > 3 */
+            background-image: linear-gradient(180deg, #f3f4f6 0%, #a1a1af 100%); /* White/Zinc Gradient */
+        }
+        
+        /* (MODIFIED) สีพิเศษสำหรับ Top 3 - ใช้โทนสีสว่างขึ้น */
+        .rank-badge-lg.rank-1 { 
+            background-image: linear-gradient(180deg, #fcd34d 0%, #b45309 100%); /* Brighter Gold */
+        } 
+        .rank-badge-lg.rank-2 { 
+            background-image: linear-gradient(180deg, #e5e7eb 0%, #9ca3af 100%); /* Silver */
+        } 
+        .rank-badge-lg.rank-3 { 
+            background-image: linear-gradient(180deg, #f87171 0%, #dc2626 100%); /* Red/Bronze */
+        } 
+        
+        /* (NEW) สไตล์สำหรับป้ายกำกับ "พากย์ไทย" ใน Related Card */
+        .dub-badge {
+            position: absolute;
+            top: 4px; 
+            left: 4px; 
+            z-index: 10;
+            background-color: #DC2626; /* Red-600 */
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+        }
+        
+        /* (NEW) ป้ายสถานะจบแล้วสำหรับ Related Card (มุมล่างซ้าย) */
+        .status-badge-completed-related {
+            position: absolute;
+            bottom: 4px; /* มุมล่างซ้าย */
+            left: 4px;
+            z-index: 10;
+            background-color: #059669; /* green-600 */
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+        }
+
+        /* (MODIFIED) ป้ายบอกตอนล่าสุดสำหรับ Related Card (มุมล่างขวา) */
+        .status-badge-episode-related {
+            position: absolute;
+            bottom: 4px; /* มุมล่างขวา */
+            right: 4px;
+            z-index: 10;
+            background-color: #4B5563; /* gray-600 */
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+        }
+        
+        /* (NEW) Hide scrollbar for horizontal episode list */
+        #episode-list-container::-webkit-scrollbar {
+            display: none; /* Hide scrollbar for WebKit */
+        }
+        #episode-list-container {
+            -ms-overflow-style: none;  /* Hide scrollbar for IE and Edge */
+            scrollbar-width: none;  /* Hide scrollbar for Firefox */
+        }
+        
+        /* (NEW) Styles for search dropdown (borrowed from index.html) */
+        .search-dropdown {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            z-index: 50;
+            background-color: #1f2937;
+            border-radius: 0 0 8px 8px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .search-dropdown-item:hover {
+         background-color: #374151;
+     }
+    </style>
+</head>
+<body class="bg-black text-gray-100"> 
+    <script type="module">
+        // NEW: Import utilities and search logic from external modules
+        import { 
+            db, userId, initializeFirebase, 
+            getCollectionRef, 
+        } from './js/utils.js'; 
+        import { 
+            updateSearchDropdown, handleSearchSubmit 
+        } from './js/search-nav.js';
+        import { 
+            doc, getDoc, query, where, getDocs,
+            updateDoc, increment, orderBy, limit, serverTimestamp, 
+            setDoc, addDoc 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"; 
+
+        
+        let currentShow = null;
+        let currentEpisodes = [];
+        let historyItems = []; 
+        let allReportsForCurrentEpisode = []; 
+        let allShowsForSearch = []; 
+
+        // UI Elements
+        let playerEmbedDiv;
+        let showTitleEl;
+        let showDescEl;
+        let episodeListContainer;
+        let relatedListContainer; 
+        let top10ListContainer; 
+        let loadingPlayer;
+        let playerContentWrapper;
+        let expandDescBtn;
+        let prevEpisodeBtn;
+        let nextEpisodeBtn;
+        let reportBrokenBtn;
+        let brokenAlertDiv;
+        
+        // Search UI Elements
+        let searchInput;
+        let mobileSearchInput;
+        let searchDropdown; 
+        let mobileSearchDropdown;
+        
+        let currentEpisodeIndex = -1;
+        
+        // --- Utility functions are now imported from utils.js ---
+
+        // (MODIFIED) Load History Once (now uses exported refs)
+        async function loadHistoryOnce() {
+            if (!userId || !db) return;
+            try {
+                // ใช้ collection path จาก db.app.options.projectId
+                const historyQuery = query(
+                    db.collection(`artifacts/${db.app.options.projectId}/users/${userId}/viewHistory`), 
+                    orderBy("watchedAt", "desc"), 
+                    limit(50) 
+                );
+                const snapshot = await getDocs(historyQuery);
+                historyItems = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                console.log("Loaded history items for related content checking:", historyItems.length);
+            } catch (error) {
+                console.error("Error loading history for related shows:", error);
+            }
+        }
+        
+        // (MODIFIED) บันทึกประวัติการเข้าชม (now uses exported refs)
+        async function saveToHistory(episode) {
+            if (!userId || !currentShow || !episode || !episode.id) {
+                console.warn("ไม่สามารถบันทึกประวัติได้: ข้อมูลไม่ครบถ้วน");
+                return;
+            }
+
+            try {
+                // ใช้ collection path จาก db.app.options.projectId
+                const historyRef = doc(db, 
+                    `artifacts/${db.app.options.projectId}/users/${userId}/viewHistory`, 
+                    currentShow.id 
+                );
+
+                const historyData = {
+                    showId: currentShow.id,
+                    showTitle: currentShow.title,
+                    showThumbnail: currentShow.thumbnailUrl || '',
+                    lastWatchedEpisodeId: episode.id,
+                    lastWatchedEpisodeTitle: episode.title,
+                    lastWatchedEpisodeNumber: episode.episodeNumber,
+                    isCompleted: currentShow.isCompleted === true,
+                    latestEpisodeNumber: currentShow.latestEpisodeNumber || 0,
+                    watchedAt: serverTimestamp() 
+                };
+
+                await setDoc(historyRef, historyData, { merge: true }); 
+                
+                console.log("บันทึกประวัติการเข้าชมเรียบร้อย:", currentShow.title);
+
+            } catch (error) {
+                console.error("เกิดข้อผิดพลาดในการบันทึกประวัติ:", error);
+            }
+        }
+        
+        // (UNMODIFIED) embedVideo (uses standard DOM/Iframe methods)
+        function embedVideo(embedCode) {
+            // ... (Logic remains the same) ...
+            console.log("Using standard iframe embed (Final attempt to fix mobile offset).");
+            
+            playerEmbedDiv.innerHTML = ''; // Clear previous content
+
+            if (!embedCode) {
+                 playerEmbedDiv.innerHTML = `<p class="text-red-500 p-4">ไม่พบลิงก์วิดีโอสำหรับตอนนี้</p>`;
+                 return;
+            }
+            
+            let iframeElement = null;
+
+            if (embedCode.trim().startsWith('http') && !embedCode.trim().toLowerCase().includes('<iframe')) {
+                let videoUrlStr = embedCode;
+                
+                try {
+                    const videoUrl = new URL(videoUrlStr);
+                    videoUrl.searchParams.set('autoplay', '1');
+                    videoUrlStr = videoUrl.href;
+                } catch (e) {
+                    console.warn("Could not parse URL to add params, trying string append:", e);
+                    videoUrlStr += (videoUrlStr.includes('?') ? '&' : '?') + 'autoplay=1';
+                }
+
+                iframeElement = document.createElement('iframe');
+                iframeElement.src = videoUrlStr; 
+                
+            } else if (embedCode) {
+                let finalEmbedCode = embedCode;
+                
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = finalEmbedCode;
+                iframeElement = tempDiv.querySelector('iframe');
+                
+            } 
+            
+            if (iframeElement) {
+                iframeElement.removeAttribute('width');
+                iframeElement.removeAttribute('height');
+                iframeElement.setAttribute('frameborder', '0');
+                iframeElement.setAttribute('allow', 'autoplay; fullscreen'); 
+                iframeElement.setAttribute('webkitallowfullscreen', 'true');
+                iframeElement.setAttribute('mozallowfullscreen', 'true');
+                iframeElement.setAttribute('allowfullscreen', 'true');
+                
+                playerEmbedDiv.appendChild(iframeElement);
+            } else {
+                playerEmbedDiv.innerHTML = `<p class="text-red-500 p-4">ไม่พบโค้ดวิดีโอที่ถูกต้องสำหรับตอนนี้</p>`;
+                return;
+            }
+        }
+        
+        // (MODIFIED) Load All Shows for Search (now uses exported refs)
+        async function loadAllShowsForSearch() {
+             try {
+                const showsQuery = query(getCollectionRef("shows"));
+                const snapshot = await getDocs(showsQuery);
+                allShowsForSearch = [];
+                snapshot.forEach((doc) => {
+                    allShowsForSearch.push({ id: doc.id, ...doc.data() });
+                });
+                console.log("All shows loaded for search:", allShowsForSearch.length);
+             } catch (error) {
+                 console.error("Error loading all shows for search:", error);
+             }
+        }
+        
+        // (MODIFIED) Search Logic: Use external module function for submit
+        function handleSearchSubmitWrapper(query) { 
+            const mobileSearchBar = document.getElementById('mobile-search-bar');
+             // Call external function with required UIs
+            handleSearchSubmit(query, searchDropdown, mobileSearchDropdown, mobileSearchBar);
+        }
+        
+        // (UNMODIFIED) toggleMobileSearch (uses DOM only)
+        function toggleMobileSearch(show) {
+             const mobileSearchBar = document.getElementById('mobile-search-bar');
+             const mobileMenu = document.getElementById('mobile-menu');
+             if (mobileSearchBar && mobileMenu) {
+                 if (show) {
+                    mobileSearchBar.style.display = 'flex';
+                    mobileMenu.classList.add('hidden');
+                 } else {
+                    mobileSearchBar.style.display = 'none';
+                 }
+             }
+        }
+        
+        // (MODIFIED) Live Search Dropdown Logic: Use external module function
+        function handleSearchInputWrapper(event) {
+            const query = event.target.value;
+            const isDesktop = event.target.id === 'search-input-desktop';
+            
+            let dropdownEl = null;
+            if (isDesktop && searchDropdown) {
+                dropdownEl = searchDropdown;
+            } else if (!isDesktop && mobileSearchDropdown) {
+                 dropdownEl = mobileSearchDropdown;
+            }
+            
+            if (dropdownEl) {
+                 // Call external function with required data
+                 updateSearchDropdown(query, dropdownEl, allShowsForSearch, historyItems);
+            }
+        }
+
+        // (UNMODIFIED) updateNavButtonStates (uses DOM/local state only)
+        function updateNavButtonStates() {
+            if (!prevEpisodeBtn || !nextEpisodeBtn) return;
+
+            if (currentEpisodeIndex <= 0) {
+                prevEpisodeBtn.disabled = true;
+            } else {
+                prevEpisodeBtn.disabled = false;
+            }
+
+            if (currentEpisodeIndex < 0 || currentEpisodeIndex >= currentEpisodes.length - 1) {
+                nextEpisodeBtn.disabled = true;
+            } else {
+                nextEpisodeBtn.disabled = false;
+            }
+        }
+
+        // (MODIFIED) Function to report an episode (now uses exported refs)
+        async function markEpisodeAsBroken() {
+            if (!userId) {
+                console.error("Cannot report: User is not authenticated yet.");
+                if (brokenAlertDiv) {
+                    brokenAlertDiv.classList.remove('hidden');
+                    brokenAlertDiv.innerHTML = `<i class="ri-error-warning-line mr-2"></i> ไม่สามารถแจ้งได้: กรุณารอสักครู่และลองใหม่.`;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+                return; 
+            }
+
+            if (currentEpisodeIndex < 0 || !currentEpisodes[currentEpisodeIndex]) {
+                console.warn("No current episode selected to report.");
+                return;
+            }
+            
+            const episode = currentEpisodes[currentEpisodeIndex];
+            const episodeId = episode.id;
+
+            reportBrokenBtn.disabled = true;
+            reportBrokenBtn.innerHTML = '<i class="ri-loader-4-line animate-spin mr-1"></i> กำลังแจ้ง...';
+
+            console.log(`User ${userId} reporting episode ${episodeId} (${episode.title}) as broken...`);
+            
+            try {
+                const reportsRef = getCollectionRef("reports");
+                
+                const reportData = {
+                    episodeId: episodeId,
+                    showId: currentShow.id,
+                    reportedBy: 'user', 
+                    userId: userId, 
+                    createdAt: serverTimestamp()
+                };
+                
+                await addDoc(reportsRef, reportData);
+                
+                const episodeRef = doc(getCollectionRef("episodes"), episodeId);
+                await updateDoc(episodeRef, { status: 'user_reported' }); 
+
+                reportBrokenBtn.innerHTML = '<i class="ri-check-line mr-1"></i> แจ้งแล้ว';
+                reportBrokenBtn.classList.add('opacity-50', 'cursor-not-allowed', 'bg-red-600');
+                reportBrokenBtn.classList.remove('hover:bg-red-600');
+                
+                if (brokenAlertDiv) {
+                    brokenAlertDiv.classList.remove('hidden');
+                    brokenAlertDiv.innerHTML = `<i class="ri-check-line mr-2"></i> ขอบคุณสำหรับการแจ้งปัญหา! เราจะเร่งแก้ไขโดยเร็วที่สุด.`;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+                
+                await loadReportsForCurrentEpisode(episodeId);
+                
+                return;
+
+            } catch (error) {
+                console.error("Error creating report:", error);
+                
+                reportBrokenBtn.disabled = false; 
+                reportBrokenBtn.innerHTML = 'แจ้ง (ล้มเหลว)';
+                
+                if (brokenAlertDiv) {
+                    brokenAlertDiv.classList.remove('hidden');
+                    let errorMessage = error.message || 'เกิดข้อผิดพลาดที่ไม่ระบุ';
+                    
+                    if (errorMessage.startsWith('FirebaseError: ')) {
+                        errorMessage = errorMessage.substring('FirebaseError: '.length);
+                    }
+                    
+                    brokenAlertDiv.innerHTML = `
+                        <i class="ri-error-warning-line mr-2"></i> 
+                        ไม่สามารถส่งรายงานได้: ${errorMessage}.
+                    `;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            }
+        }
+
+        // (MODIFIED) Load reports for the current episode (now uses exported refs)
+        async function loadReportsForCurrentEpisode(episodeId) {
+            const reportsRef = getCollectionRef("reports");
+            const q = query(reportsRef, where("episodeId", "==", episodeId));
+            
+            try {
+                const snapshot = await getDocs(q);
+                allReportsForCurrentEpisode = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                console.log(`Loaded ${allReportsForCurrentEpisode.length} reports for episode ${episodeId}.`);
+            } catch (error) {
+                console.error("Error loading reports:", error);
+                allReportsForCurrentEpisode = [];
+            }
+        }
+
+        // (UNMODIFIED) syncEpisodeListHeight, renderShowDetails, checkDescriptionOverflow, scrollToActiveButton, renderEpisodeList (uses DOM/local state only)
+        // ...
+
+        // (MODIFIED) playEpisode (now uses exported refs for async status check and saveToHistory)
+        async function playEpisode(episode) {
+            console.log(`Playing: ${episode.title}`, episode.embedCode);
+            
+            playerEmbedDiv.innerHTML = ''; 
+            embedVideo(episode.embedCode);
+            
+            if (currentShow) {
+                showTitleEl.textContent = `${currentShow.title} - ${episode.title}`;
+            }
+            
+            document.querySelectorAll('.ep-button').forEach(btn => {
+                if (btn.dataset.episodeId === episode.id) {
+                    btn.classList.add('active');
+                } else {
+                    btn.classList.remove('active');
+                }
+            });
+            
+            setTimeout(scrollToActiveButton, 0);
+            
+            if (currentShow && userId) { 
+                 saveToHistory(episode);
+            }
+            
+            currentEpisodeIndex = currentEpisodes.findIndex(ep => ep.id === episode.id);
+            console.log("Current episode index:", currentEpisodeIndex);
+            updateNavButtonStates();
+            
+            if (reportBrokenBtn && brokenAlertDiv) {
+                
+                const latestEpisodeSnap = await getDoc(doc(getCollectionRef("episodes"), episode.id));
+                const currentStatus = latestEpisodeSnap.data()?.status; 
+                
+                await loadReportsForCurrentEpisode(episode.id);
+                const reportCount = allReportsForCurrentEpisode.length;
+
+
+                if (currentStatus === 'broken') {
+                    reportBrokenBtn.disabled = true;
+                    reportBrokenBtn.innerHTML = `<i class="ri-check-line mr-1"></i> แจ้งแล้ว (เสีย)`;
+                    reportBrokenBtn.classList.add('opacity-50', 'cursor-not-allowed', 'bg-red-600');
+                    reportBrokenBtn.classList.remove('hover:bg-red-600');
+
+                    brokenAlertDiv.classList.remove('hidden');
+                    brokenAlertDiv.innerHTML = `<i class="ri-error-warning-line mr-2"></i> วิดีโอนี้ถูกระบุว่ามีปัญหาโดยระบบ กำลังรอการแก้ไขโดยผู้ดูแลระบบ.`;
+                }
+                
+                else if (reportCount > 0) {
+                    reportBrokenBtn.disabled = true;
+                    reportBrokenBtn.innerHTML = `<i class="ri-check-line mr-1"></i> แจ้งแล้ว (${reportCount} ครั้ง)`;
+                    reportBrokenBtn.classList.add('opacity-50', 'cursor-not-allowed', 'bg-red-600');
+                    reportBrokenBtn.classList.remove('hover:bg-red-600');
+                    brokenAlertDiv.classList.add('hidden'); 
+                }
+                
+                else { 
+                    reportBrokenBtn.disabled = false;
+                    reportBrokenBtn.innerHTML = '<i class="ri-error-warning-line mr-1"></i> แจ้ง (เสีย)';
+                    reportBrokenBtn.classList.remove('opacity-50', 'cursor-not-allowed', 'bg-red-600');
+                    reportBrokenBtn.classList.add('hover:bg-red-600');
+                    brokenAlertDiv.classList.add('hidden');
+                }
+            }
+            
+            try {
+                const newUrl = new URL(window.location.href);
+                newUrl.searchParams.set('ep_id', episode.id); 
+                window.history.replaceState({ episodeId: episode.id }, '', newUrl.href);
+                console.log(`URL updated to reflect ep_id: ${episode.id}`);
+
+            } catch (error) {
+                console.warn("Could not update browser URL:", error);
+            }
+            
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        
+        // (UNMODIFIED) renderRelatedList, createRelatedCard, renderTop10List, createTop10Card (uses local state/exported utils only)
+        // ...
+
+        // (MODIFIED) loadGlobalContent (now uses async/await)
+        async function loadGlobalContent() {
+            console.log("Loading global content (Top 10)...");
+            
+            await renderTop10List();
+            
+            syncEpisodeListHeight(); 
+        }
+
+        // (MODIFIED) loadContent (now uses exported refs)
+        async function loadContent() {
+            // ... (Logic remains the same, uses exported refs) ...
+            try {
+                const urlParams = new URLSearchParams(window.location.search);
+                const showId = urlParams.get('id'); 
+                const epIdFromUrl = urlParams.get('ep_id'); 
+                
+                if (!showId) {
+                    playerEmbedDiv.innerHTML = `<p class="text-red-500 p-4">ไม่พบ ID ของอนิเมะ</p>`;
+                    playerContentWrapper.classList.remove('hidden');
+                    loadingPlayer.classList.add('hidden');
+                    showTitleEl.textContent = "ไม่พบอนิเมะ";
+                    renderShowDetails({ title: "ไม่พบอนิเมะ", description: "โปรดกลับไปที่หน้าแรกเพื่อเลือกอนิเมะที่ถูกต้อง" });
+                    episodeListContainer.innerHTML = `<p class="text-gray-400 p-4">ไม่สามารถโหลดรายการตอนได้</p>`;
+                    await renderRelatedList([]);
+                    currentEpisodeIndex = -1;
+                    updateNavButtonStates();
+                    return; 
+                }
+
+                const showRef = doc(getCollectionRef("shows"), showId);
+                const showSnap = await getDoc(showRef);
+
+                if (!showSnap.exists()) {
+                    playerEmbedDiv.innerHTML = `<p class="text-red-500 p-4">ไม่พบข้อมูลอนิเมะ</p>`;
+                    renderShowDetails({ title: "ไม่พบข้อมูลอนิเมะ", description: "อนิเมะนี้อาจถูกลบไปแล้ว" });
+                    playerContentWrapper.classList.remove('hidden');
+                    loadingPlayer.classList.add('hidden');
+                    currentEpisodeIndex = -1;
+                    updateNavButtonStates();
+                    return;
+                }
+                
+                try {
+                    await updateDoc(showRef, {
+                        viewCount: increment(1)
+                    });
+                    console.log("View count incremented.");
+                } catch (viewError) {
+                    console.error("Error incrementing view count:", viewError);
+                }
+
+                currentShow = { id: showSnap.id, ...showSnap.data() };
+
+                const episodesQuery = query(getCollectionRef("episodes"), where("showId", "==", showId));
+                const episodesSnapshot = await getDocs(episodesQuery);
+                
+                currentEpisodes = [];
+                episodesSnapshot.forEach((doc) => {
+                    currentEpisodes.push({ id: doc.id, ...doc.data() });
+                });
+                
+                currentEpisodes.sort((a, b) => (a.episodeNumber || 0) - (b.episodeNumber || 0));
+                
+                console.log(`Loaded ${currentEpisodes.length} episodes for ${currentShow.title}`);
+                
+                renderEpisodeList(currentEpisodes);
+                
+                await renderRelatedList(currentShow.tags || []); 
+
+                if (currentEpisodes.length > 0) {
+                    let episodeToPlay = currentEpisodes[0]; 
+
+                    if (epIdFromUrl) {
+                        const targetEpisode = currentEpisodes.find(ep => ep.id === epIdFromUrl);
+                        if (targetEpisode) {
+                             console.log(`Found ep_id=${epIdFromUrl}. Playing specific episode from History.`);
+                             episodeToPlay = targetEpisode;
+                        } else {
+                             console.warn(`ep_id=${epIdFromUrl} found in URL but episode not in list. Defaulting to first episode.`);
+                        }
+                    }
+                    
+                    playEpisode(episodeToPlay); 
+
+                } else {
+                    playerEmbedDiv.innerHTML = `<p class="text-gray-400 p-4">ยังไม่มีตอนสำหรับอนิเมะนี้</p>`;
+                    currentEpisodeIndex = -1; 
+                    updateNavButtonStates(); 
+                }
+                
+                
+            } catch (error) {
+                console.error("Error loading content:", error);
+                playerEmbedDiv.innerHTML = `<p class="text-red-500 p-4">เกิดข้อผิดพลาดในการโหลด</p>`;
+            } finally {
+                
+                loadingPlayer.classList.add('hidden');
+                playerContentWrapper.classList.remove('hidden');
+                
+                if (currentShow) {
+                    renderShowDetails(currentShow);
+                }
+                
+                syncEpisodeListHeight(); 
+            }
+        }
+
+// (NEW FUNCTION) เชื่อมต่อ Listener ของปุ่มแจ้งเสียเมื่อ Auth พร้อม
+function setupReportButtonListener() {
+    if (reportBrokenBtn) {
+        reportBrokenBtn.addEventListener('click', markEpisodeAsBroken);
+        console.log("Report button listener attached.");
+    }
+}
+
+
+        // (REMOVED) initializeFirebase, signIn
+        
+        // (UNMODIFIED) handlePrevEpisode, handleNextEpisode
+        function handlePrevEpisode() {
+            if (currentEpisodeIndex > 0) {
+                const prevEpisode = currentEpisodes[currentEpisodeIndex - 1];
+                playEpisode(prevEpisode);
+            }
+        }
+
+        function handleNextEpisode() {
+            if (currentEpisodeIndex < currentEpisodes.length - 1) {
+                const nextEpisode = currentEpisodes[currentEpisodeIndex + 1];
+                playEpisode(nextEpisode);
+            }
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+
+            playerEmbedDiv = document.getElementById('video-player-embed');
+            showTitleEl = document.getElementById('show-title');
+            showDescEl = document.getElementById('show-description');
+            episodeListContainer = document.getElementById('episode-list-container');
+            relatedListContainer = document.getElementById('related-list-container');
+            top10ListContainer = document.getElementById('top10-list-container');
+            loadingPlayer = document.getElementById('loading-player');
+            playerContentWrapper = document.getElementById('player-content-wrapper');
+            expandDescBtn = document.getElementById('expand-desc-btn');
+            prevEpisodeBtn = document.getElementById('prev-episode-btn');
+            nextEpisodeBtn = document.getElementById('next-episode-btn');
+            reportBrokenBtn = document.getElementById('report-broken-btn');
+            searchInput = document.getElementById('search-input-desktop');
+            mobileSearchInput = document.getElementById('mobile-search-input');
+            searchDropdown = document.getElementById('search-dropdown');
+            mobileSearchDropdown = document.getElementById('mobile-search-dropdown');
+            brokenAlertDiv = document.getElementById('broken-alert');
+            
+            const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+            const mobileMenu = document.getElementById('mobile-menu');
+            const mobileSearchBtn = document.getElementById('mobile-search-button');
+            const mobileSearchBar = document.getElementById('mobile-search-bar');
+            const mobileCloseSearchBtn = document.getElementById('mobile-close-search');
+
+            if (mobileMenuBtn && mobileMenu) {
+                mobileMenuBtn.addEventListener('click', () => {
+                    mobileMenu.classList.toggle('hidden');
+                    toggleMobileSearch(false); 
+                    if (searchDropdown) searchDropdown.classList.add('hidden'); 
+                });
+            }
+            
+            if (mobileSearchBtn && mobileSearchBar) {
+                 mobileSearchBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    toggleMobileSearch(true); 
+                    if (mobileMenu) mobileMenu.classList.add('hidden'); 
+                    if (searchDropdown) searchDropdown.classList.add('hidden'); 
+                 });
+            }
+            
+            if (mobileCloseSearchBtn && mobileSearchBar) {
+                 mobileCloseSearchBtn.addEventListener('click', () => {
+                    toggleMobileSearch(false); 
+                    if (mobileSearchDropdown) mobileSearchDropdown.classList.add('hidden'); 
+                 });
+            }
+            
+            const searchButtonDesktop = document.getElementById('search-button-desktop');
+            
+            if (searchButtonDesktop && searchInput) {
+                searchButtonDesktop.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    handleSearchSubmitWrapper(searchInput.value);
+                });
+            }
+            if (searchInput) {
+                searchInput.addEventListener('input', handleSearchInputWrapper);
+                searchInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSearchSubmitWrapper(searchInput.value);
+                    }
+                });
+            }
+            if (mobileSearchInput) {
+                mobileSearchInput.addEventListener('input', handleSearchInputWrapper);
+                mobileSearchInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSearchSubmitWrapper(mobileSearchInput.value);
+                    }
+                });
+            }
+            
+            
+            document.body.addEventListener('click', (e) => {
+                const navLinkEl = e.target.closest('.nav-link');
+                if (navLinkEl) {
+                    if (mobileMenu && !mobileMenu.classList.contains('hidden')) {
+                        mobileMenu.classList.add('hidden');
+                    }
+                }
+                
+                if (searchDropdown && !e.target.closest('.search-container')) {
+                     searchDropdown.classList.add('hidden');
+                }
+                if (mobileSearchDropdown && !e.target.closest('.search-container')) {
+                     mobileSearchDropdown.classList.add('hidden');
+                }
+            });
+            
+            // (MODIFIED) Call initializeFirebase from utils and pass the callback
+            initializeFirebase(async () => {
+                 // Callback runs after anonymous sign-in is complete
+                 await loadHistoryOnce(); 
+                 await loadAllShowsForSearch();
+                 setupReportButtonListener(); 
+                 await loadContent(); 
+                 await loadGlobalContent();
+            }); 
+
+            window.addEventListener('resize', syncEpisodeListHeight);
+
+            if (prevEpisodeBtn && nextEpisodeBtn) {
+                 prevEpisodeBtn.addEventListener('click', handlePrevEpisode);
+                 nextEpisodeBtn.addEventListener('click', handleNextEpisode);
+            }
+            
+            if(expandDescBtn) {
+                expandDescBtn.addEventListener('click', () => {
+                    const isExpanded = expandDescBtn.dataset.expanded === 'true';
+                    
+                    if (isExpanded) {
+                        showDescEl.classList.add('line-clamp-2');
+                        expandDescBtn.innerHTML = 'เพิ่มเติม <i class="ri-arrow-down-s-line align-middle"></i>';
+                        expandDescBtn.dataset.expanded = 'false';
+                    } else {
+                        showDescEl.classList.remove('line-clamp-2');
+                        expandDescBtn.innerHTML = 'ย่อ <i class="ri-arrow-up-s-line align-middle"></i>';
+                        expandDescBtn.dataset.expanded = 'true';
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>

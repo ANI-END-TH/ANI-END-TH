@@ -1,0 +1,2764 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ANI-END Admin Panel</title> 
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/dragula/3.7.2/dragula.min.css" />
+    <style>
+        body { 
+            background-color: #1f2937; /* gray-800 */
+            color: #f3f4f6; /* gray-100 */
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; 
+        }
+        .modal { display: none; }
+        .modal.flex { display: flex; }
+        
+        /* Style for Checkboxes in table */
+        .admin-checkbox {
+            width: 1.25rem; /* w-5 */
+            height: 1.25rem; /* h-5 */
+            background-color: #374151; /* bg-gray-700 */
+            border-color: #4b5563; /* border-gray-600 */
+            border-radius: 0.25rem; /* rounded */
+            cursor: pointer;
+        }
+        .admin-checkbox:checked {
+            background-color: #2563eb; /* bg-blue-600 */
+            border-color: #2563eb; /* border-blue-600 */
+        }
+        
+        /* Sub-navigation active style */
+        .sub-nav-btn.active {
+            color: #fff;
+            border-color: #2563eb; /* blue-600 */
+            font-weight: 700;
+        }
+        /* Status button active style (NEW) */
+        .status-btn.active {
+            background-color: #2563eb !important; /* blue-600 */
+            color: #fff !important; 
+        }
+
+        /* Sortable Header Style */
+        .sort-header {
+            cursor: pointer;
+            transition: color 0.15s;
+        }
+        .sort-header:hover {
+            color: #fff;
+        }
+        .sort-header.active {
+            color: #2563eb; /* blue-600 */
+        }
+        .sort-icon {
+            font-size: 1rem;
+            line-height: 1;
+        }
+        
+        /* (NEW) Dragula specific styles for visual feedback */
+        .gu-mirror {
+            background-color: #374151; /* gray-700 */
+            opacity: 0.8;
+            padding: 8px; 
+            border: 1px dashed #2563eb; /* blue-600 */
+            pointer-events: none;
+        }
+        /* (NEW) Style for rows that can be dragged */
+        .draggable-row {
+            cursor: grab;
+        }
+        .draggable-row:active {
+            cursor: grabbing;
+        }
+
+        /* (NEW STYLE) Style for click-to-edit row (Show List) */
+        .clickable-show-title {
+            cursor: pointer;
+            color: #2563eb; /* Blue-600 */
+            font-weight: 600;
+        }
+        .clickable-show-title:hover {
+            text-decoration: underline;
+        }
+
+    </style>
+</head>
+<body class="text-gray-100">
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dragula/3.7.2/dragula.min.js"></script>
+    
+    <script type="module">
+        // NEW: Import necessary functions and core objects from utils module
+        import { 
+            db, auth, userId, initializeFirebase, 
+            normalizeThai, formatTimestamp, getCollectionRef 
+        } from './js/utils.js';
+        import { 
+            signInWithEmailAndPassword, signOut, onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, 
+            onSnapshot, collection, query, serverTimestamp,
+            where, getDocs, 
+            writeBatch,
+            orderBy, 
+            deleteField 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+
+        let shows = []; 
+        let allEpisodes = []; 
+        let allReports = []; 
+        let allTags = []; 
+        let allBanners = []; 
+        let reportCountMap = new Map(); 
+        let currentEditingId = null; 
+        let allListeners = []; 
+        let bannerDragulaInstance = null; 
+        
+        let currentShowDetailId = null; 
+
+        let currentSort = { field: 'latestEpisodeUpdateAt', direction: 'desc', view: 'show' }; 
+        
+        let currentShowStatusFilter = 'published';
+
+        let selectedShows = new Set(); 
+        
+        let currentConfirmCallback = null;
+        
+        // Thai Normalization, Format Timestamp, Get Collection Ref are now imported.
+
+
+        // UI Elements (Declarations remain the same)
+        const loadingIndicator = document.getElementById('loading-indicator');
+        const loginView = document.getElementById('login-view');
+        const mainContent = document.getElementById('main-content');
+        const loginForm = document.getElementById('login-form');
+        const loginError = document.getElementById('login-error');
+        const logoutButton = document.getElementById('logout-button');
+        
+        const dashboardView = document.getElementById('dashboard-view'); 
+        const showListView = document.getElementById('show-list-view');
+        const bannerListView = document.getElementById('banner-list-view'); 
+        const reportListView = document.getElementById('report-list-view'); 
+        
+        const showTableBody = document.getElementById('show-table-body');
+        const bannerTableBody = document.getElementById('banner-table-body'); 
+        const reportTableBody = document.getElementById('report-table-body'); 
+        const tagTableBody = document.getElementById('tag-table-body'); 
+        
+        const showDashboardBtn = document.getElementById('show-dashboard-btn'); 
+        const showShowListBtn = document.getElementById('show-show-list-btn');
+        const showBannerListBtn = document.getElementById('show-banner-list-btn');
+        const showReportListBtn = document.getElementById('show-report-list-btn'); 
+        
+        const showListPanel = document.getElementById('show-list-panel'); 
+        const showDetailPanel = document.getElementById('show-detail-panel');
+        const episodeListForShowContainer = document.getElementById('episode-list-for-show-container');
+        const showDetailTitle = document.getElementById('show-detail-title'); 
+        const showDetailThumbnail = document.getElementById('show-detail-thumbnail');
+        const backToShowListBtn = document.getElementById('back-to-show-list-btn');
+        
+        const statusPublishedBtn = document.getElementById('status-published-btn');
+        const statusDraftBtn = document.getElementById('status-draft-btn');
+
+        let showSearchInput;
+        let reportSearchInput; 
+        let tagSearchInput; 
+
+        const episodeModal = document.getElementById('episode-modal');
+        const episodeModalTitle = document.getElementById('episode-modal-title');
+        const episodeForm = document.getElementById('episode-form');
+        const episodeTitleInput = document.getElementById('episode-title');
+        const episodeNumberInput = document.getElementById('episode-number');
+        const episodeEmbedInput = document.getElementById('episode-embed-code');
+        const episodeShowSelect = document.getElementById('episode-show-select');
+        const closeEpisodeModalBtn = document.getElementById('close-episode-modal');
+        const addEpisodeBtn = document.getElementById('add-episode-btn'); 
+        const deleteEpisodeBtn = document.getElementById('delete-episode-btn');
+
+        const showModal = document.getElementById('show-modal');
+        const showModalTitle = document.getElementById('show-modal-title');
+        const showForm = document.getElementById('show-form');
+        const showTitleInput = document.getElementById('show-title');
+        const showDescInput = document.getElementById('show-description');
+        const showThumbnailInput = document.getElementById('show-thumbnail');
+        const showViewCountInput = document.getElementById('show-view-count'); 
+        const showCompletedCheckbox = document.getElementById('show-completed-checkbox'); 
+        const closeShowModalBtn = document.getElementById('close-show-modal');
+        const addShowBtn = document.getElementById('add-show-btn');
+        const deleteShowBtn = document.getElementById('delete-show-btn');
+        const editShowInDetailBtn = document.getElementById('edit-show-in-detail-btn');
+        const addEpisodeInDetailBtn = document.getElementById('add-episode-in-detail-btn');
+
+
+        const bannerModal = document.getElementById('banner-modal');
+        const bannerModalTitle = document.getElementById('banner-modal-title');
+        const bannerForm = document.getElementById('banner-form');
+        const bannerShowSelect = document.getElementById('banner-show-select');
+        const bannerImageUrlInput = document.getElementById('banner-image-url');
+        const bannerOrderIndexInput = document.getElementById('banner-order-index'); 
+        const closeBannerModalBtn = document.getElementById('close-banner-modal');
+        const addBannerBtn = document.getElementById('add-banner-btn');
+        const deleteBannerBtn = document.getElementById('delete-banner-btn');
+        
+        const tagModal = document.getElementById('tag-modal');
+        const tagModalTitle = document.getElementById('tag-modal-title');
+        const tagForm = document.getElementById('tag-form');
+        const tagNameInput = document.getElementById('tag-name');
+        const closeTagModalBtn = document.getElementById('close-tag-modal');
+        const addTagBtn = document.getElementById('add-tag-btn');
+        const deleteTagBtn = document.getElementById('delete-tag-btn');
+
+
+        const bulkActionBarShows = document.getElementById('bulk-action-bar-shows');
+        const selectedShowsCount = document.getElementById('selected-shows-count');
+        const bulkDeleteShowsBtn = document.getElementById('bulk-delete-shows-btn');
+        const showSelectAll = document.getElementById('show-select-all');
+
+
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmModalText = document.getElementById('confirm-modal-text');
+        const confirmModalConfirmBtn = document.getElementById('confirm-modal-confirm-btn');
+        const confirmModalCancelBtn = document.getElementById('confirm-modal-cancel-btn');
+
+
+        // (MODIFIED) Simplified entry point function after utils.js runs
+        async function setupAdminApp() {
+            // NOTE: initializeFirebase in utils.js has already run and initialized db/auth.
+            // We set the admin-specific listener here, relying on the imported `auth` object.
+            
+            try {
+                onAuthStateChanged(auth, async (user) => {
+                    if (user && user.email) {
+                        // Admin Login
+                        // We assume userId is updated via the imported module, but we confirm here.
+                        // Since `auth` is imported, auth.currentUser.uid works, but we also update our local reference.
+                        // The imported userId will be the same as user.uid
+                        console.log("Admin Authenticated:", user.uid, user.email);
+                        showMainContent();
+                        await setupListeners(); 
+                        setupBannerDragAndDrop();
+                    } else if (user) {
+                        // Anonymous user from other pages, sign them out
+                        await signOut(auth); // Use imported signOut
+                        console.log("Anonymous user signed out, showing admin login.");
+                        showLoginView();
+                    } else {
+                         console.log("No admin user. Showing login form.");
+                         showLoginView();
+                    }
+                });
+            } catch (error) {
+                console.error("Firebase Initialization Error:", error);
+                if (loadingIndicator) {
+                     loadingIndicator.textContent = "Error initializing app. Check console.";
+                }
+            }
+        }
+
+        function showLoginView() {
+            if (loadingIndicator) loadingIndicator.classList.add('hidden');
+            if (mainContent) mainContent.classList.add('hidden');
+            if (loginView) loginView.classList.remove('hidden');
+        }
+
+        function showMainContent() {
+            if (loginView) loginView.classList.add('hidden');
+            if (mainContent) mainContent.classList.remove('hidden');
+            if (loadingIndicator) loadingIndicator.classList.add('hidden');
+        }
+
+        if (loginForm) {
+            loginForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const email = document.getElementById('login-email').value;
+                const password = document.getElementById('login-password').value;
+                if (loginError) loginError.textContent = '';
+                
+                try {
+                    // Use imported auth
+                    await signInWithEmailAndPassword(auth, email, password);
+                    // onAuthStateChanged จะจัดการซ่อน/แสดงหน้าเอง
+                } catch (error) {
+                    console.error("Login Error:", error.code);
+                    if (loginError) loginError.textContent = "อีเมลหรือรหัสผ่านไม่ถูกต้อง";
+                }
+            });
+        }
+        
+        if (logoutButton) {
+            logoutButton.addEventListener('click', async () => {
+                try {
+                    console.log(`Unsubscribing from ${allListeners.length} listeners.`);
+                    allListeners.forEach(unsubscribe => unsubscribe());
+                    allListeners = []; 
+
+                    // Use imported signOut
+                    await signOut(auth);
+                    // onAuthStateChanged จะจัดการซ่อน/แสดงหน้าเอง
+                } catch (error) {
+                    console.error("Logout Error:", error);
+                }
+            });
+        }
+
+        /**
+         * (UNMODIFIED) ดึงตอนสูงสุดเพื่ออัปเดต Show และ Update Timestamp แยกกัน
+         */
+        async function updateMaxEpisodeAndStatus(showId) {
+            try {
+                const episodesQuery = query(getCollectionRef("episodes"), where("showId", "==", showId));
+                const snapshot = await getDocs(episodesQuery);
+                
+                let maxEpisode = 0;
+                
+                snapshot.forEach(doc => {
+                    const epNum = doc.data().episodeNumber || 0;
+                    if (epNum > maxEpisode) {
+                        maxEpisode = epNum;
+                    }
+                });
+
+                const showRef = doc(getCollectionRef("shows"), showId);
+                const showSnap = await getDoc(showRef);
+                
+                if (!showSnap.exists()) {
+                    console.warn(`Show ${showId} not found, skipping status update.`);
+                    return;
+                }
+                
+                const showData = showSnap.data();
+                const isCompleted = showData.isCompleted === true;
+                
+                await updateDoc(showRef, {
+                    latestEpisodeNumber: maxEpisode, 
+                    isCompleted: isCompleted, 
+                    latestEpisodeUpdateAt: serverTimestamp() 
+                });
+
+                console.log(`Show ${showId} updated: Max Episode ${maxEpisode}, Completed: ${isCompleted}`);
+
+            } catch (error) { 
+                console.error("Error updating max episode:", error);
+            }
+        }
+        
+        // (UNMODIFIED) Client-Side Sorting Handler
+        function handleSort(view, field) {
+            if (view === 'banner' && field === 'orderIndex') {
+                currentSort = { field: 'orderIndex', direction: 'asc', view: 'banner' };
+                renderBannerTable();
+                return; 
+            }
+            
+            if (currentSort.field === field && currentSort.view === view) {
+                currentSort.direction = currentSort.direction === 'asc' ? 'desc' : 'asc';
+            } else {
+                currentSort.field = field;
+                currentSort.direction = (view === 'banner' && field === 'orderIndex') ? 'asc' : 'desc'; 
+                currentSort.view = view;
+            }
+            if (view === 'show') {
+                renderShowListPanel();
+            } else if (view === 'banner') { 
+                renderBannerTable();
+            } else if (view === 'report') {
+                renderReportTable();
+            }
+        }
+
+        // (UNMODIFIED) Comparison function for sorting data arrays
+        function compareValues(a, b, field, direction) {
+            let valA = a[field];
+            let valB = b[field];
+
+            if (valA && valA.toMillis) valA = valA.toMillis();
+            if (valB && valB.toMillis) valB = valB.toMillis();
+            
+            if (valA === undefined || valA === null) valA = direction === 'asc' ? -Infinity : Infinity;
+            if (valB === undefined || valB === null) valB = direction === 'asc' ? -Infinity : Infinity;
+
+
+            let comparison = 0;
+            if (typeof valA === 'string' && typeof valB === 'string') {
+                comparison = normalizeThai(valA).toLowerCase().localeCompare(normalizeThai(valB).toLowerCase());
+            } else {
+                if (valA > valB) {
+                    comparison = 1;
+                } else if (valA < valB) {
+                    comparison = -1;
+                }
+            }
+            
+            if (comparison === 0) {
+                 let idComparison = a.id.localeCompare(b.id);
+                 return direction === 'desc' ? (idComparison * -1) : idComparison;
+            }
+
+            return direction === 'desc' ? (comparison * -1) : comparison;
+        }
+
+        // (UNMODIFIED) Update UI headers with sort icons
+        function updateSortHeaders(view) {
+             const headers = document.querySelectorAll(`[data-sort-field][data-sort-view="${view}"]`);
+             const dragStatusEl = document.getElementById('drag-status-message'); 
+
+             headers.forEach(header => {
+                 const field = header.dataset.sortField;
+                 
+                 header.classList.remove('active');
+                 const icon = header.querySelector('.sort-icon');
+                 if (icon) icon.remove();
+                 
+                 if (currentSort.view === view && currentSort.field === field) {
+                     header.classList.add('active');
+                     const iconHtml = document.createElement('i');
+                     iconHtml.classList.add('sort-icon', 'ml-1', 'ri-arrow-down-s-line');
+                     
+                     if (currentSort.direction === 'asc') {
+                          iconHtml.classList.remove('ri-arrow-down-s-line');
+                          iconHtml.classList.add('ri-arrow-up-s-line');
+                     }
+                     header.appendChild(iconHtml);
+                 }
+             });
+
+             if (view === 'banner' && currentSort.field === 'orderIndex') {
+                 if (dragStatusEl) dragStatusEl.classList.remove('hidden');
+             } else {
+                 if (dragStatusEl) dragStatusEl.classList.add('hidden');
+             }
+        }
+        
+        // (UNMODIFIED) Renders the main show list panel
+        function renderShowListPanel() {
+            if (!showListPanel || !showDetailPanel) return;
+            
+            showDetailPanel.classList.add('hidden');
+            showListPanel.classList.remove('hidden');
+            
+            renderShowTable(); 
+        }
+
+
+        // (UNMODIFIED) Render Function for Shows Table
+        function renderShowTable() {
+            if (!showTableBody) return;
+            
+            const searchQuery = showSearchInput ? normalizeThai(showSearchInput.value).toLowerCase() : '';
+            
+            let filteredShows = shows.filter(show => {
+                const passesSearch = normalizeThai(show.title).toLowerCase().includes(searchQuery);
+                
+                if (!passesSearch) return false;
+                
+                const showStatus = show.status || 'published'; 
+
+                if (currentShowStatusFilter === 'all') {
+                    return true;
+                }
+                
+                return showStatus === currentShowStatusFilter;
+            });
+            
+            if (currentSort.view === 'show') {
+                filteredShows.sort((a, b) => compareValues(a, b, currentSort.field, currentSort.direction));
+            }
+
+
+            let tableHtml = '';
+            selectedShows.clear(); 
+            updateBulkActionUIShows(filteredShows.length);
+            
+            updateSortHeaders('show');
+
+
+            let hasShows = false;
+            filteredShows.forEach((show) => {
+                hasShows = true;
+                
+                const maxEp = shows.find(s => s.id === show.id)?.latestEpisodeNumber || 0;
+                
+                const detailUpdate = shows.find(s => s.id === show.id)?.updatedAt;
+                const contentUpdate = shows.find(s => s.id === show.id)?.latestEpisodeUpdateAt; 
+                
+                tableHtml += `
+                    <tr class="border-b border-gray-700 hover:bg-gray-700">
+                        <td class="py-3 px-4 text-center">
+                            <input type="checkbox" class="admin-checkbox show-row-checkbox" data-id="${show.id}">
+                        </td>
+                        <td class="py-3 px-4">
+                            <span class="clickable-show-title block cursor-pointer" data-id="${show.id}">
+                                <img src="${show.thumbnailUrl || 'https://placehold.co/100x60/333/fff?text=No+Img'}" alt="thumb" class="w-24 h-14 object-cover rounded">
+                            </span>
+                        </td>
+                        <td class="py-3 px-4">
+                            <span class="clickable-show-title" data-id="${show.id}">${show.title}</span>
+                        </td>
+                        <td class="py-3 px-4 text-sm">${(show.tags || []).join(', ')}</td>
+                        <td class="py-3 px-4 text-center">${maxEp}</td> <td class="py-3 px-4 text-center">${show.viewCount || 0}</td>
+                        <td class="py-3 px-4 text-sm whitespace-nowrap">${formatTimestamp(detailUpdate)}</td>
+                        <td class="py-3 px-4 text-sm whitespace-nowrap">${formatTimestamp(contentUpdate)}</td>
+                        </tr>
+                `;
+            });
+            
+            showTableBody.innerHTML = tableHtml;
+
+            if (showSelectAll) {
+                showSelectAll.checked = false;
+                showSelectAll.indeterminate = false;
+                showSelectAll.disabled = !hasShows;
+            }
+        }
+        
+        // (UNMODIFIED) Switches to and renders the Show Detail Panel
+        async function openShowDetailView(showId) {
+            if (!showListPanel || !showDetailPanel || !showId) return;
+            
+            const show = shows.find(s => s.id === showId);
+            if (!show) {
+                console.error(`Show ID ${showId} not found.`);
+                return;
+            }
+            
+            currentShowDetailId = showId;
+            
+            showListPanel.classList.add('hidden');
+            showDetailPanel.classList.remove('hidden');
+            
+            showDetailTitle.textContent = show.title;
+            showDetailThumbnail.src = show.thumbnailUrl || 'https://placehold.co/100x150/333/fff?text=No+Img';
+            
+            editShowInDetailBtn.dataset.id = showId;
+            addEpisodeInDetailBtn.dataset.showId = showId;
+
+            renderEpisodeListForShow(showId);
+        }
+        
+        // (UNMODIFIED) Renders the episodes for the currently selected show
+        function renderEpisodeListForShow(showId) {
+             if (!episodeListForShowContainer) return;
+
+             let episodesForShow = allEpisodes.filter(ep => ep.showId === showId);
+             
+             episodesForShow.sort((a, b) => compareValues(a, b, 'episodeNumber', 'asc'));
+
+             const show = shows.find(s => s.id === showId);
+             
+             let tableHtml = `
+                 <table class="w-full table-fixed min-w-[700px]">
+                    <thead class="bg-gray-700">
+                        <tr>
+                            <th class="w-20 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">ตอนที่</th>
+                            <th class="w-auto py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">ชื่อตอน</th>
+                            <th class="w-24 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">สถานะ</th>
+                            <th class="w-24 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-700">
+             `;
+
+             if (episodesForShow.length === 0) {
+                 tableHtml += `
+                    <tr>
+                        <td colspan="4" class="py-6 px-4 text-center text-gray-400">
+                            ยังไม่มีตอนสำหรับอนิเมะเรื่องนี้
+                        </td>
+                    </tr>
+                 `;
+             } else {
+                 episodesForShow.forEach((data) => {
+                     let statusBadge = '';
+                     let rowClass = 'border-b border-gray-700 hover:bg-gray-700';
+                     const reportCount = reportCountMap.get(data.id) || 0;
+                     const isReported = reportCount > 0;
+                     const isConfirmedBroken = data.status === 'broken';
+
+                     if (isConfirmedBroken) {
+                         statusBadge = `<span class="ml-2 text-xs font-medium text-white bg-red-600 px-2 py-0.5 rounded-full">เสีย</span>`;
+                         rowClass = 'border-b border-red-900/50 bg-red-900/20 hover:bg-red-900/30';
+                     } else if (isReported) {
+                         statusBadge = `<span class="ml-2 text-xs font-medium text-white bg-blue-600 px-2 py-0.5 rounded-full">${reportCount} รายงาน</span>`;
+                         rowClass = 'border-b border-blue-900/50 bg-blue-900/20 hover:bg-blue-900/30';
+                     }
+                     
+                     tableHtml += `
+                         <tr class="${rowClass}">
+                             <td class="py-3 px-4 text-sm">${data.episodeNumber || '-'}</td>
+                             <td class="py-3 px-4">${data.title} ${statusBadge}</td>
+                             <td class="py-3 px-4 text-sm whitespace-nowrap">${isConfirmedBroken ? 'ต้องแก้ไข' : isReported ? 'รอตรวจสอบ' : 'ปกติ'}</td>
+                             <td class="py-3 px-4">
+                                 <button class="text-green-400 hover:text-green-300 edit-episode-btn" data-id="${data.id}">แก้ไข</button>
+                             </td>
+                         </tr>
+                     `;
+                 });
+             }
+             
+             tableHtml += `
+                    </tbody>
+                 </table>
+             `;
+             
+             episodeListForShowContainer.innerHTML = tableHtml;
+        }
+
+
+        // (UNMODIFIED) Render Function for Banners Table
+        function renderBannerTable() {
+            if (!bannerTableBody) return;
+            
+            let filteredBanners = [...allBanners]; 
+            
+            if (currentSort.view === 'banner') {
+                filteredBanners.sort((a, b) => {
+                    if (currentSort.field === 'showTitle') {
+                        const showA = shows.find(s => s.id === a.showId)?.title || '';
+                        const showB = shows.find(s => s.id === b.showId)?.title || '';
+                        return compareValues({ title: showA }, { title: showB }, 'title', currentSort.direction);
+                    }
+                    return compareValues(a, b, currentSort.field, currentSort.direction);
+                });
+            }
+            
+            updateSortHeaders('banner');
+            
+            const isManualOrder = currentSort.view === 'banner' && currentSort.field === 'orderIndex';
+            const tableElement = bannerTableBody.closest('table');
+            
+            if (isManualOrder) {
+                setupBannerDragAndDrop(true); 
+                tableElement.classList.add('cursor-grab');
+            } else {
+                if (bannerDragulaInstance) {
+                    bannerDragulaInstance.destroy();
+                    bannerDragulaInstance = null;
+                }
+                tableElement.classList.remove('cursor-grab');
+            }
+
+
+            if (filteredBanners.length === 0) {
+                bannerTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="py-6 px-4 text-center text-gray-400">
+                            ไม่พบแบนเนอร์
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            let tableHtml = '';
+            filteredBanners.forEach((data) => {
+                const show = shows.find(s => s.id === data.showId);
+                
+                tableHtml += `
+                    <tr class="border-b border-gray-700 hover:bg-gray-700 ${isManualOrder ? 'draggable-row' : ''}" 
+                        data-id="${data.id}"
+                        data-order-index="${data.orderIndex || 0}"
+                    >
+                        <td class="py-3 px-4 text-center font-bold">${data.orderIndex || 0}</td> 
+                        <td class="py-3 px-4">
+                            <img src="${data.bannerImageUrl || 'https://placehold.co/150x50/333/fff?text=No+Img'}" alt="banner" class="w-36 h-12 object-cover rounded">
+                        </td>
+                        <td class="py-3 px-4">${show ? show.title : 'N/A'}</td>
+                        <td class="py-3 px-4 text-sm whitespace-nowrap">${formatTimestamp(data.createdAt)}</td>
+                        <td class="py-3 px-4 text-sm whitespace-nowrap">${formatTimestamp(data.updatedAt)}</td>
+                        <td class="py-3 px-4">
+                            <button class="text-green-400 hover:text-green-300 edit-banner-btn" data-id="${data.id}">แก้ไข</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            
+            bannerTableBody.innerHTML = tableHtml;
+        }
+
+        /**
+         * (UNMODIFIED) Drag and Drop Setup for Banners
+         */
+        function setupBannerDragAndDrop(forceRecreate = false) {
+            if (bannerDragulaInstance && !forceRecreate) {
+                return;
+            }
+            
+            if (bannerDragulaInstance) {
+                 bannerDragulaInstance.destroy();
+                 bannerDragulaInstance = null;
+                 console.log("Destroyed old Dragula instance.");
+            }
+            
+            if (currentSort.view !== 'banner' || currentSort.field !== 'orderIndex' || !bannerTableBody) {
+                 return;
+            }
+
+            bannerDragulaInstance = dragula([bannerTableBody], {
+                moves: function (el, container, handle) {
+                    return el.classList.contains('draggable-row'); 
+                }
+            });
+            
+            console.log("Dragula initialized for banner ordering.");
+
+            bannerDragulaInstance.on('drop', async (el, target, source, sibling) => {
+                bannerDragulaInstance.destroy();
+                bannerDragulaInstance = null;
+                
+                const batch = writeBatch(db);
+                const bannerRef = getCollectionRef("banners");
+                
+                const rows = target.querySelectorAll('tr[data-id]');
+                let updateCount = 0;
+
+                rows.forEach((row, index) => {
+                    const id = row.dataset.id;
+                    const oldOrder = parseInt(row.dataset.orderIndex || 0, 10);
+                    const newIndex = index; 
+
+                    if (oldOrder !== newIndex) {
+                        const docRef = doc(bannerRef, id);
+                        batch.update(docRef, { orderIndex: newIndex, updatedAt: serverTimestamp() });
+                        updateCount++;
+                        row.dataset.orderIndex = newIndex; 
+                    }
+                });
+
+                if (updateCount > 0) {
+                    console.log(`Committing batch update for ${updateCount} banner items.`);
+                    
+                    const confirmEl = document.getElementById('drag-status-message');
+                    if (confirmEl) {
+                        confirmEl.textContent = `กำลังบันทึก ${updateCount} ลำดับ...`;
+                        confirmEl.classList.remove('hidden');
+                    }
+
+                    try {
+                        await batch.commit();
+                        if (confirmEl) {
+                             confirmEl.textContent = 'ลำดับแบนเนอร์ถูกบันทึกแล้ว!';
+                             setTimeout(() => confirmEl.classList.add('hidden'), 2000);
+                        }
+                    } catch (error) {
+                        console.error("Error committing drag reorder batch:", error);
+                        if (confirmEl) {
+                             confirmEl.textContent = 'บันทึกลำดับไม่สำเร็จ!';
+                             setTimeout(() => confirmEl.classList.add('hidden'), 3000);
+                        }
+                    }
+                } else {
+                    console.log("Banner order not changed, no commit necessary.");
+                }
+
+                setTimeout(() => {
+                    renderBannerTable(); 
+                }, 500); 
+            });
+        }
+
+
+        // (UNMODIFIED) Render Function for Tags Table
+        function renderTagTable() {
+            if (!tagTableBody) return;
+            
+            const tagSearchInput = document.getElementById('tag-search-input');
+            const searchQuery = tagSearchInput ? normalizeThai(tagSearchInput.value).toLowerCase() : '';
+
+            const filteredTags = allTags.filter(tag => 
+                normalizeThai(tag.name).toLowerCase().includes(searchQuery)
+            );
+
+            let tableHtml = '';
+            
+            if (filteredTags.length === 0) {
+                 tableHtml = `
+                    <tr>
+                        <td colspan="4" class="py-6 px-4 text-center text-gray-400">
+                            ไม่พบ Tag ที่ตรงกับการค้นหา
+                        </td>
+                    </tr>
+                `;
+            } else {
+                filteredTags.sort((a, b) => compareValues(a, b, 'name', 'asc'));
+
+                filteredTags.forEach((tag) => {
+                    tableHtml += `
+                        <tr class="border-b border-gray-700 hover:bg-gray-700">
+                            <td class="py-3 px-4">${tag.name}</td>
+                            <td class="py-3 px-4 text-sm">${tag.id}</td>
+                            <td class="py-3 px-4 text-sm whitespace-nowrap">${formatTimestamp(tag.createdAt)}</td>
+                            <td class="py-3 px-4">
+                                <button class="text-green-400 hover:text-green-300 edit-tag-btn" data-id="${tag.id}">แก้ไข</button>
+                            </td>
+                        </tr>
+                    `;
+                });
+            }
+            
+            tagTableBody.innerHTML = tableHtml;
+        }
+
+
+        
+        // (UNMODIFIED) Function to Render Report Table
+        function renderReportTable() {
+            if (!reportTableBody) return;
+            
+            const searchQuery = reportSearchInput ? normalizeThai(reportSearchInput.value).toLowerCase() : '';
+
+            let tableHtml = '';
+            
+            const earliestReportTimeMap = new Map();
+            allReports.forEach(report => {
+                const episodeId = report.episodeId;
+                const reportTime = report.createdAt ? report.createdAt.toMillis() : 0;
+                if (reportTime === 0) return;
+
+                const existingTime = earliestReportTimeMap.get(episodeId) || Infinity;
+                if (reportTime < existingTime) {
+                    earliestReportTimeMap.set(episodeId, reportTime);
+                }
+            });
+
+            const todoMap = new Map();
+            
+            allEpisodes.forEach((episode) => {
+                if (episode.status === 'broken') { 
+                    const reportCount = reportCountMap.get(episode.id) || 1; 
+                    
+                    const earliestReportTime = earliestReportTimeMap.get(episode.id) || (episode.updatedAt ? episode.updatedAt.toMillis() : 0);
+                    
+                    todoMap.set(episode.id, {
+                        episode: episode, 
+                        reportCount: reportCount, 
+                        hasReportDoc: reportCountMap.get(episode.id) > 0,
+                        reportId: allReports.find(r => r.episodeId === episode.id)?.id || null,
+                        sortTimestamp: earliestReportTime 
+                    });
+                }
+            });
+            
+            allReports.forEach(report => {
+                const episodeExists = allEpisodes.some(ep => ep.id === report.episodeId);
+                if (!episodeExists && !todoMap.has(report.episodeId)) {
+                    
+                    const reportTime = report.createdAt ? report.createdAt.toMillis() : 0; 
+                    
+                    todoMap.set(report.episodeId, {
+                        episode: null, 
+                        reportCount: reportCountMap.get(report.episodeId) || 1,
+                        hasReportDoc: true,
+                        reportId: report.id,
+                        sortTimestamp: reportTime 
+                    });
+                }
+            });
+
+            
+            const filteredTodoItems = Array.from(todoMap.values()).filter(item => {
+                if (!searchQuery) return true;
+                
+                const episodeTitle = item.episode ? normalizeThai(item.episode.title).toLowerCase() : 'n/a';
+                const show = item.episode ? shows.find(s => s.id === item.episode.showId) : null;
+                const showTitle = show ? normalizeThai(show.title).toLowerCase() : 'n/a';
+                
+                return episodeTitle.includes(searchQuery) || showTitle.includes(searchQuery);
+            });
+            
+            
+            if (filteredTodoItems.length === 0) {
+                tableHtml = `
+                    <tr>
+                        <td colspan="4" class="py-6 px-4 text-center text-gray-400">
+                            <i class="ri-check-double-line text-4xl mb-2"></i>
+                            <p>${searchQuery ? `ไม่พบรายงานสำหรับ "${reportSearchInput.value}"` : 'เยี่ยม! ไม่มีรายการต้องตรวจสอบในขณะนี้'}</p>
+                        </td>
+                    </tr>
+                `;
+            } else {
+                if (currentSort.view === 'report' && currentSort.field === 'createdAt') {
+                    filteredTodoItems.sort((a, b) => {
+                        const timeA = a.sortTimestamp || 0;
+                        const timeB = b.sortTimestamp || 0;
+                        return currentSort.direction === 'asc' ? (timeA - timeB) : (timeB - timeA);
+                    });
+                } else {
+                    filteredTodoItems.sort((a, b) => b.reportCount - a.reportCount);
+                }
+
+                filteredTodoItems.forEach((item) => {
+                    const { episode, reportCount, hasReportDoc } = item;
+                    
+                    const episodeId = episode ? episode.id : 'unknown';
+                    const episodeTitle = episode ? episode.title : 'N/A (ตอนถูกลบ)';
+                    const show = episode ? shows.find(s => s.id === episode.showId) : null;
+                    const showTitle = show ? show.title : 'N/A';
+                    
+                    const isConfirmedBroken = episode && episode.status === 'broken';
+                    const reportId = item.reportId || allReports.find(r => r.episodeId === episodeId)?.id || ''; 
+
+                    const displayTime = item.sortTimestamp ? formatTimestamp({ toDate: () => new Date(item.sortTimestamp) }) : '-';
+
+                    let statusBadge = '';
+                    if (isConfirmedBroken) {
+                        statusBadge = '<span class="ml-2 text-xs font-medium text-white bg-red-600 px-2 py-0.5 rounded-full">เสีย</span>';
+                    } else if (!episode) {
+                        statusBadge = '<span class="ml-2 text-xs font-medium text-white bg-gray-500 px-2 py-0.5 rounded-full">รายงานค้าง</span>';
+                    }
+
+                    let reportBadgeClass = 'bg-gray-700 text-gray-300';
+                    if (reportCount >= 3) reportBadgeClass = 'bg-red-600';
+                    else if (reportCount === 2) reportBadgeClass = 'bg-yellow-600';
+
+                    tableHtml += `
+                        <tr class="border-b border-gray-700 hover:bg-gray-700">
+                            <td class="py-3 px-4 text-center">
+                                <span class="text-sm font-bold text-white px-2 py-1 rounded ${reportBadgeClass}">
+                                    ${reportCount}
+                                </span>
+                            </td>
+                            <td class="py-3 px-4">
+                                ${episodeTitle}
+                                ${statusBadge}
+                                <p class="text-xs text-gray-400 mt-1">แจ้งครั้งแรก: ${displayTime}</p>
+                            </td>
+                            <td class="py-3 px-4">${showTitle}</td>
+                            <td class="py-3 px-4 space-x-2 whitespace-nowrap">
+                                
+                                ${episode ? `
+                                <button class="text-xs text-green-400 hover:text-green-300 bg-gray-900 px-2 py-1 rounded goto-episode-btn" 
+                                        data-episode-id="${episodeId}" data-report-id="${reportId || ''}"> 
+                                    <i class="ri-pencil-line"></i> แก้ไขตอน
+                                </button>
+                                ` : ''}
+                                
+                                ${hasReportDoc ? `
+                                <button class="text-xs text-blue-400 hover:text-blue-300 bg-gray-900 px-2 py-1 rounded resolve-report-btn" data-report-id="${reportId}">
+                                    <i class="ri-check-line"></i> แก้ไขแล้ว (ลบรายงาน)
+                                </button>
+                                ` : ''}
+                                
+                                ${isConfirmedBroken && !hasReportDoc ? `
+                                <button class="text-xs text-yellow-400 hover:text-yellow-300 bg-gray-900 px-2 py-1 rounded clear-broken-btn" data-episode-id="${episodeId}">
+                                    <i class="ri-check-line"></i> ล้างสถานะ 'เสีย'
+                                </button>
+                                ` : ''}
+                                
+                                ${!episode && hasReportDoc ? `
+                                <button class="text-xs text-red-400 hover:text-red-300 bg-gray-900 px-2 py-1 rounded resolve-report-btn" data-report-id="${reportId}">
+                                    <i class="ri-delete-bin-line"></i> ลบรายงานค้าง
+                                </button>
+                                ` : ''}
+                            </td>
+                        </tr>
+                    `;
+                });
+            }
+            
+            reportTableBody.innerHTML = tableHtml;
+        }
+        
+        // (UNMODIFIED) Helper function to update the report badge count
+        function updateReportBadge() {
+            const reportBadge = document.getElementById('report-count-badge');
+            if (!reportBadge) return;
+            
+            const todoMap = new Map();
+            
+            allEpisodes.forEach((episode) => {
+                if (episode.status === 'broken') {
+                    todoMap.set(episode.id, { isBrokenOnly: true }); 
+                }
+            });
+
+            allReports.forEach(report => {
+                const episodeExists = allEpisodes.some(ep => ep.id === report.episodeId);
+                if (!episodeExists) { 
+                    todoMap.set(report.episodeId, { isOrphaned: true }); 
+                }
+            });
+            
+            const totalTodoCount = todoMap.size;
+
+            if (totalTodoCount > 0) {
+                reportBadge.textContent = totalTodoCount;
+                reportBadge.classList.remove('hidden');
+            } else {
+                reportBadge.textContent = '0';
+                reportBadge.classList.add('hidden');
+            }
+            console.log("Badge updated. Total To-Do Items:", totalTodoCount);
+        }
+
+        // (UNMODIFIED) Render Tag Checkboxes in Show Modal
+        function renderShowModalTags() {
+             const tagCheckboxContainer = document.getElementById('show-tag-checkbox-container');
+             if (!tagCheckboxContainer) return;
+
+             let html = '';
+             allTags.forEach(tag => {
+                html += `
+                     <label class="flex items-center space-x-2 text-gray-200">
+                        <input type="checkbox" value="${tag.name}" class="show-tag-option h-5 w-5 bg-gray-700 border-gray-600 rounded text-blue-500 focus:ring-blue-500">
+                        <span>${tag.name}</span>
+                    </label>
+                `;
+             });
+             tagCheckboxContainer.innerHTML = html;
+        }
+        
+        // (UNMODIFIED) Render Dashboard Stats
+        function renderDashboard() {
+            const totalShows = shows.length;
+            const totalEpisodes = allEpisodes.length;
+            
+            const totalViewCount = shows.reduce((sum, show) => sum + (show.viewCount || 0), 0);
+            
+            const todoMap = new Map();
+            allEpisodes.forEach((episode) => {
+                if (episode.status === 'broken') {
+                    todoMap.set(episode.id, { isBrokenOnly: true }); 
+                }
+            });
+            allReports.forEach(report => {
+                const episodeExists = allEpisodes.some(ep => ep.id === report.episodeId);
+                if (!episodeExists) {
+                    todoMap.set(report.episodeId, { isOrphaned: true }); 
+                }
+            });
+            const pendingReports = todoMap.size;
+            
+            const formatNumber = (num) => new Intl.NumberFormat('th-TH').format(num);
+
+            document.getElementById('stat-shows').textContent = formatNumber(totalShows);
+            document.getElementById('stat-episodes').textContent = formatNumber(totalEpisodes);
+            document.getElementById('stat-views').textContent = formatNumber(totalViewCount);
+            document.getElementById('stat-reports').textContent = formatNumber(pendingReports);
+        }
+
+        // (UNMODIFIED) Comprehensive render function
+        function renderAllViews() {
+            renderShowTable(); 
+            renderBannerTable(); 
+            renderReportTable(); 
+            renderDashboard(); 
+
+            if (currentShowDetailId && showDetailPanel && !showDetailPanel.classList.contains('hidden')) {
+                renderEpisodeListForShow(currentShowDetailId);
+            }
+            renderTagTable(); 
+            updateReportBadge();
+        }
+
+
+        async function setupListeners() {
+            allListeners.forEach(unsubscribe => unsubscribe());
+            allListeners = [];
+
+            // 1. Listen to Shows
+            const showQuery = query(getCollectionRef("shows"));
+            const unsubShows = onSnapshot(showQuery, (snapshot) => {
+                shows = []; 
+                
+                const showSelectHtml = '<option value="">-- เลือกอนิเมะ --</option>';
+                let episodeOptions = showSelectHtml;
+                let bannerOptions = showSelectHtml; 
+
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    shows.push({ id: doc.id, ...data });
+                    
+                    const option = `<option value="${doc.id}">${data.title}</option>`;
+                    episodeOptions += option;
+                    bannerOptions += option; 
+                });
+                
+                if (episodeShowSelect) episodeShowSelect.innerHTML = episodeOptions;
+                if (bannerShowSelect) bannerShowSelect.innerHTML = bannerOptions; 
+
+                console.log("Shows loaded:", shows.length);
+                
+                renderAllViews();
+                
+            }, (error) => console.error("Error listening to shows:", error));
+            allListeners.push(unsubShows); 
+
+            // 2. Listen to Episodes
+            const episodeQuery = query(getCollectionRef("episodes"));
+            const unsubEpisodes = onSnapshot(episodeQuery, (snapshot) => {
+                allEpisodes = []; 
+                
+                const changedShowIds = new Set();
+                
+                snapshot.docChanges().forEach((change) => {
+                    const showId = change.doc.data()?.showId;
+                    if (!showId) return; 
+
+                    if (change.type === 'added' || change.type === 'removed') {
+                        changedShowIds.add(showId);
+                    } else if (change.type === 'modified') {
+                        const oldEpNum = change.oldDoc?.data()?.episodeNumber;
+                        const newEpNum = change.doc.data()?.episodeNumber;
+                        
+                        const oldStatus = change.oldDoc?.data()?.status;
+                        const newStatus = change.doc.data()?.status;
+
+                        if (oldEpNum !== newEpNum || oldStatus !== newStatus) {
+                            changedShowIds.add(showId);
+                        }
+                    }
+                });
+
+                if (changedShowIds.size > 0) {
+                    console.log("Episode changes detected. Triggering max episode update for:", changedShowIds);
+                    changedShowIds.forEach(id => updateMaxEpisodeAndStatus(id));
+                }
+
+                snapshot.forEach((doc) => {
+                    allEpisodes.push({ id: doc.id, ...doc.data() });
+                });
+                
+                console.log("Episodes loaded:", allEpisodes.length);
+                
+                renderAllViews();
+                
+            }, (error) => console.error("Error listening to episodes:", error));
+            allListeners.push(unsubEpisodes); 
+
+            // 3. Listen to Banners
+            const bannerQuery = query(getCollectionRef("banners"));
+            const unsubBanners = onSnapshot(bannerQuery, (snapshot) => {
+                allBanners = []; 
+                snapshot.forEach((doc) => {
+                    allBanners.push({ id: doc.id, ...doc.data() });
+                });
+                
+                console.log("Banners loaded:", allBanners.length);
+                renderBannerTable(); 
+
+            }, (error) => console.error("Error listening to banners:", error));
+            allListeners.push(unsubBanners); 
+
+            // 4. Listen to Reports
+            const reportQuery = query(getCollectionRef("reports"));
+            const unsubReports = onSnapshot(reportQuery, (snapshot) => {
+                allReports = [];
+                reportCountMap.clear(); 
+                
+                snapshot.forEach((doc) => {
+                    const report = { id: doc.id, ...doc.data() };
+                    allReports.push(report);
+                    
+                    const count = reportCountMap.get(report.episodeId) || 0;
+                    reportCountMap.set(report.episodeId, count + 1);
+                });
+                
+                console.log("Reports loaded:", allReports.length);
+                
+                renderAllViews();
+
+            }, (error) => console.error("Error listening to reports:", error));
+            allListeners.push(unsubReports); 
+            
+            // 5. Listen to Tags
+            const tagQuery = query(getCollectionRef("tags"), orderBy("name")); 
+            const unsubTags = onSnapshot(tagQuery, (snapshot) => {
+                allTags = [];
+                snapshot.forEach((doc) => {
+                    allTags.push({ id: doc.id, ...doc.data() });
+                });
+                
+                console.log("Tags loaded:", allTags.length);
+                renderShowModalTags(); 
+                renderTagTable(); 
+                
+            }, (error) => console.error("Error listening to tags:", error));
+            allListeners.push(unsubTags); 
+        }
+
+        /**
+         * (UNMODIFIED) ฟังก์ชันสลับมุมมองหลัก
+         */
+        function switchView(viewId) {
+            if (dashboardView) dashboardView.classList.add('hidden'); 
+            if (showListView) showListView.classList.add('hidden');
+            if (bannerListView) bannerListView.classList.add('hidden'); 
+            if (reportListView) reportListView.classList.add('hidden'); 
+
+            if (showDashboardBtn) showDashboardBtn.classList.remove('bg-gray-900', 'text-white'); 
+            if (showShowListBtn) showShowListBtn.classList.remove('bg-gray-900', 'text-white');
+            if (showBannerListBtn) showBannerListBtn.classList.remove('bg-gray-900', 'text-white'); 
+            if (showReportListBtn) showReportListBtn.classList.remove('bg-gray-900', 'text-white'); 
+
+            if (viewId === 'dashboard') { 
+                 if (dashboardView) dashboardView.classList.remove('hidden');
+                 if (showDashboardBtn) showDashboardBtn.classList.add('bg-gray-900', 'text-white');
+                 renderDashboard();
+
+            } else if (viewId === 'show') {
+                if (showListView) showListView.classList.remove('hidden');
+                if (showShowListBtn) showShowListBtn.classList.add('bg-gray-900', 'text-white');
+
+                const hash = window.location.hash.substring(1);
+                let initialSubViewId = 'anime-list';
+                if (hash.startsWith('show/')) {
+                    const sub = hash.substring(5); 
+                    if (['anime-list', 'tag-list'].includes(sub)) {
+                        initialSubViewId = sub;
+                    }
+                }
+                
+                currentShowDetailId = null;
+                renderShowListPanel(); 
+
+                switchSubView(initialSubViewId);
+                
+                currentSort = { field: 'latestEpisodeUpdateAt', direction: 'desc', view: 'show' };
+                
+                renderShowTable();
+                
+                window.location.hash = `show/${initialSubViewId}`;
+
+            } else if (viewId === 'banner') {
+                if (bannerListView) bannerListView.classList.remove('hidden');
+                if (showBannerListBtn) showBannerListBtn.classList.add('bg-gray-900', 'text-white');
+                 if (currentSort.view !== 'banner') {
+                    currentSort = { field: 'orderIndex', direction: 'asc', view: 'banner' };
+                }
+                renderBannerTable();
+
+            } else if (viewId === 'report') { 
+                if (reportListView) reportListView.classList.remove('hidden');
+                if (showReportListBtn) showReportListBtn.classList.add('bg-gray-900', 'text-white');
+                
+                if (currentSort.view !== 'report') {
+                    currentSort = { field: 'createdAt', direction: 'asc', view: 'report' };
+                }
+                renderReportTable();
+            }
+            
+            if (!viewId.startsWith('show')) {
+                 window.location.hash = viewId;
+            }
+        }
+        
+        /**
+         * (UNMODIFIED) ฟังก์ชันสลับมุมมองย่อยภายใน Show List
+         */
+        function switchSubView(subViewId) {
+            const animeListWrapper = document.getElementById('anime-list-wrapper');
+            const tagListWrapper = document.getElementById('tag-list-wrapper');
+            
+            const subNavShows = document.getElementById('sub-nav-show-list');
+            const subNavTags = document.getElementById('sub-nav-tag-list');
+            
+            if (!animeListWrapper || !tagListWrapper || !subNavShows || !subNavTags) return;
+
+            document.querySelectorAll('.sub-nav-btn').forEach(btn => {
+                btn.classList.remove('active', 'text-white', 'border-blue-500', 'font-bold');
+                btn.classList.add('text-gray-400', 'hover:text-white', 'border-transparent', 'hover:border-gray-500', 'font-medium');
+            });
+            
+            animeListWrapper.classList.add('hidden');
+            tagListWrapper.classList.add('hidden');
+
+            if (subViewId === 'anime-list') {
+                animeListWrapper.classList.remove('hidden');
+                subNavShows.classList.add('active', 'text-white', 'border-blue-500', 'font-bold');
+                subNavShows.classList.remove('text-gray-400', 'hover:text-white', 'border-transparent', 'hover:border-gray-500', 'font-medium');
+                
+                renderShowListPanel(); 
+                
+                if (selectedShows.size > 0) {
+                     bulkActionBarShows.classList.remove('hidden');
+                } else {
+                     bulkActionBarShows.classList.add('hidden');
+                }
+                
+                switchShowStatusView(currentShowStatusFilter);
+
+            } else if (subViewId === 'tag-list') {
+                tagListWrapper.classList.remove('hidden');
+                subNavTags.classList.add('active', 'text-white', 'border-blue-500', 'font-bold');
+                subNavTags.classList.remove('text-gray-400', 'hover:text-white', 'border-transparent', 'hover:border-gray-500', 'font-medium');
+                renderTagTable(); 
+                bulkActionBarShows.classList.add('hidden');
+            }
+        }
+        
+        /**
+         * (UNMODIFIED) สลับมุมมองย่อย (Published/Draft)
+         */
+        function switchShowStatusView(status) {
+            currentShowStatusFilter = status;
+
+            const publishedBtn = document.getElementById('status-published-btn');
+            const draftBtn = document.getElementById('status-draft-btn');
+
+            if (publishedBtn) {
+                publishedBtn.classList.remove('active');
+                publishedBtn.classList.add('bg-gray-700', 'text-gray-300');
+            }
+            if (draftBtn) {
+                draftBtn.classList.remove('active');
+                draftBtn.classList.add('bg-gray-700', 'text-gray-300');
+            }
+
+            if (status === 'published' && publishedBtn) {
+                publishedBtn.classList.add('active');
+                publishedBtn.classList.remove('bg-gray-700', 'text-gray-300');
+            } else if (status === 'draft' && draftBtn) {
+                draftBtn.classList.add('active');
+                draftBtn.classList.remove('bg-gray-700', 'text-gray-300');
+            }
+            renderShowTable();
+        }
+
+        if (showDashboardBtn) showDashboardBtn.addEventListener('click', () => switchView('dashboard')); 
+        if (showShowListBtn) showShowListBtn.addEventListener('click', () => switchView('show'));
+        if (showBannerListBtn) showBannerListBtn.addEventListener('click', () => switchView('banner')); 
+        if (showReportListBtn) showReportListBtn.addEventListener('click', () => switchView('report')); 
+        
+        if (statusPublishedBtn) statusPublishedBtn.addEventListener('click', () => switchShowStatusView('published'));
+        if (statusDraftBtn) statusDraftBtn.addEventListener('click', () => switchShowStatusView('draft'));
+
+
+        
+        // (UNMODIFIED) Event Listeners for Report Actions
+        if (reportTableBody) {
+            reportTableBody.addEventListener('click', async (e) => {
+                const target = e.target.closest('button');
+                if (!target) return;
+
+                try {
+                    if (target.classList.contains('mark-broken-btn')) {
+                        const episodeId = target.dataset.episodeId;
+                        if (!episodeId) return;
+                        
+                        const docRef = doc(getCollectionRef("episodes"), episodeId);
+                        await updateDoc(docRef, { status: 'broken' });
+                        
+                        console.log(`Episode ${episodeId} confirmed and marked as broken.`);
+                    }
+                    
+                    else if (target.classList.contains('goto-episode-btn')) {
+                        const episodeId = target.dataset.episodeId;
+                        const reportId = target.dataset.reportId; 
+                        
+                        if (!episodeId) return;
+                        
+                        const docRef = doc(getCollectionRef("episodes"), episodeId);
+                        const docSnap = await getDoc(docRef);
+                        
+                        if (docSnap.exists()) {
+                            openEpisodeModal('edit', docSnap.data(), episodeId);
+                        } else {
+                            if (!reportId || reportId === "") { 
+                                console.error("Cannot resolve N/A item without a reportId.");
+                                return;
+                            }
+                            console.warn(`Episode ${episodeId} not found. Opening 'Add New Episode' modal and resolving report ${reportId}.`);
+
+                            openEpisodeModal('add');
+                            
+                            openConfirmModal(`"ตอน" ที่ถูกอ้างอิง (ID: ${episodeId}) ถูกลบไปแล้ว ระบบจะเปิดหน้า "เพิ่มตอนใหม่" ให้แทน และจะลบรายงานเก่านี้ทิ้ง`, 
+                                async () => {
+                                    try {
+                                        await deleteDoc(doc(getCollectionRef("reports"), reportId));
+                                        console.log(`Orphaned report ${reportId} resolved and deleted.`);
+                                    } catch (error) {
+                                        console.error("Error resolving orphaned report: ", error);
+                                    } finally {
+                                        closeConfirmModal();
+                                    }
+                                }
+                            );
+                        }
+                    }
+                    
+                    else if (target.classList.contains('resolve-report-btn')) {
+                        const reportId = target.dataset.reportId;
+                        if (!reportId) return;
+
+                        openConfirmModal(`คุณแน่ใจหรือไม่ว่าจัดการปัญหานี้ และต้องการลบรายงานนี้?`, 
+                            async () => {
+                                try {
+                                    await deleteDoc(doc(getCollectionRef("reports"), reportId));
+                                    
+                                    const reportDoc = allReports.find(r => r.id === reportId);
+                                    if (reportDoc && reportDoc.episodeId) {
+                                        const episode = allEpisodes.find(ep => ep.id === reportDoc.episodeId);
+                                        if (episode && episode.status === 'broken') {
+                                             await updateDoc(doc(getCollectionRef("episodes"), episode.id), { status: deleteField() }); 
+                                             console.log(`Cleared broken status for ${episode.id} after resolving report.`);
+                                        }
+                                    }
+
+                                    console.log(`Report ${reportId} resolved and deleted.`);
+                                } catch (error) {
+                                    console.error("Error resolving report: ", error);
+                                } finally {
+                                    closeConfirmModal();
+                                }
+                            }
+                        );
+                    }
+
+                    else if (target.classList.contains('clear-broken-btn')) {
+                        const episodeId = target.dataset.episodeId;
+                        if (!episodeId) return;
+
+                        openConfirmModal(`คุณแน่ใจหรือไม่ว่าจัดการปัญหานี้แล้ว และต้องการล้างสถานะ "เสีย" (Broken)?`, 
+                            async () => {
+                                try {
+                                    const docRef = doc(getCollectionRef("episodes"), episodeId);
+                                    await updateDoc(docRef, { status: deleteField() }); 
+                                    console.log(`Cleared broken status for ${episodeId}.`);
+                                } catch (error) {
+                                    console.error("Error clearing broken status: ", error);
+                                } finally {
+                                    closeConfirmModal();
+                                }
+                            }
+                        );
+                    }
+
+                } catch (error) {
+                    console.error("Error handling report action: ", error);
+                }
+            });
+        }
+        
+        // --- (UNMODIFIED) Bulk Action Logic ---
+        
+        function openConfirmModal(message, onConfirm) {
+            confirmModalText.textContent = message;
+            currentConfirmCallback = onConfirm;
+            confirmModal.classList.add('flex');
+        }
+        
+        function closeConfirmModal() {
+            confirmModal.classList.remove('flex');
+            currentConfirmCallback = null;
+        }
+
+        function updateBulkActionUIShows(totalRows) {
+            if (!bulkActionBarShows || !selectedShowsCount || !showSelectAll) return;
+
+            const selectedCount = selectedShows.size;
+            
+            const animeListWrapper = document.getElementById('anime-list-wrapper');
+            const isAnimeListActive = animeListWrapper && !animeListWrapper.classList.contains('hidden') && showListPanel && !showListPanel.classList.contains('hidden'); 
+
+            if (selectedCount > 0 && isAnimeListActive) {
+                bulkActionBarShows.classList.remove('hidden');
+                selectedShowsCount.textContent = `เลือก ${selectedCount} รายการ`;
+            } else {
+                bulkActionBarShows.classList.add('hidden');
+            }
+            
+            if (totalRows === 0) {
+                 showSelectAll.checked = false;
+                 showSelectAll.indeterminate = false;
+            } else if (selectedCount === 0) {
+                showSelectAll.checked = false;
+                showSelectAll.indeterminate = false;
+            } else if (selectedCount === totalRows) {
+                showSelectAll.checked = true;
+                showSelectAll.indeterminate = false;
+            } else {
+                showSelectAll.checked = false;
+                showSelectAll.indeterminate = true;
+            }
+        }
+
+
+        
+        if (showSelectAll) {
+            showSelectAll.addEventListener('change', (e) => {
+                const isChecked = e.target.checked;
+                const rowCheckboxes = document.querySelectorAll('.show-row-checkbox');
+                
+                rowCheckboxes.forEach(checkbox => {
+                    checkbox.checked = isChecked;
+                    const id = checkbox.dataset.id;
+                    if (isChecked) {
+                        selectedShows.add(id);
+                    } else {
+                        selectedShows.delete(id);
+                    }
+                });
+                
+                updateBulkActionUIShows(rowCheckboxes.length);
+            });
+        }
+        
+        if (showTableBody) {
+            showTableBody.addEventListener('change', (e) => {
+                if (e.target.classList.contains('show-row-checkbox')) {
+                    const id = e.target.dataset.id;
+                    if (e.target.checked) {
+                        selectedShows.add(id);
+                    } else {
+                        selectedShows.delete(id);
+                    }
+                    const totalRows = document.querySelectorAll('.show-row-checkbox').length;
+                    updateBulkActionUIShows(totalRows);
+                }
+            });
+            
+            showTableBody.addEventListener('click', async (e) => {
+                const targetTitle = e.target.closest('.clickable-show-title');
+                if (targetTitle) {
+                    const showId = targetTitle.dataset.id;
+                    openShowDetailView(showId);
+                    e.preventDefault(); 
+                }
+            });
+
+        }
+        
+        
+        if (bulkDeleteShowsBtn) {
+            bulkDeleteShowsBtn.addEventListener('click', () => {
+                const count = selectedShows.size;
+                if (count === 0) return;
+                
+                openConfirmModal(`คุณแน่ใจหรือไม่ว่าต้องการลบ ${count} อนิเมะที่เลือก? (การดำเนินการนี้จะลบตอนทั้งหมดของอนิเมะเหล่านี้ด้วย และไม่สามารถย้อนกลับได้)`, 
+                    async () => {
+                        try {
+                            
+                            const batch = writeBatch(db);
+                            
+                            for (const showId of selectedShows) {
+                                batch.delete(doc(getCollectionRef("shows"), showId));
+                                
+                                const episodesQuery = query(getCollectionRef("episodes"), where("showId", "==", showId));
+                                const episodesSnapshot = await getDocs(episodesQuery);
+                                
+                                episodesSnapshot.forEach(epDoc => {
+                                    batch.delete(epDoc.ref);
+                                });
+                            }
+                            
+                            await batch.commit();
+                            console.log(`Deleted ${selectedShows.size} shows and their episodes.`);
+                            
+                            selectedShows.clear();
+                            updateBulkActionUIShows(0);
+                            
+                        } catch (error) {
+                            console.error("Error during bulk show delete:", error);
+                        } finally {
+                            closeConfirmModal();
+                        }
+                    }
+                );
+            });
+        }
+
+        
+        if (confirmModalCancelBtn) {
+            confirmModalCancelBtn.addEventListener('click', closeConfirmModal);
+        }
+        if (confirmModalConfirmBtn) {
+            confirmModalConfirmBtn.addEventListener('click', () => {
+                if (typeof currentConfirmCallback === 'function') {
+                    currentConfirmCallback();
+                }
+            });
+        }
+        
+        // --- (End of) Bulk Action Logic ---
+
+
+        // --- Show (อนิเมะ) Modal Logic ---
+        function openShowModal(mode, showData = {}, showId = null) {
+            currentEditingId = showId;
+            const showStatusSelect = document.getElementById('show-status-select'); 
+
+            
+            if (mode === 'add') {
+                if (showModalTitle) showModalTitle.textContent = "เพิ่มอนิเมะใหม่";
+                if (showForm) showForm.reset();
+                if (showViewCountInput) showViewCountInput.value = 0; 
+                if (showCompletedCheckbox) showCompletedCheckbox.checked = false; 
+                if (showStatusSelect) showStatusSelect.value = 'published'; 
+                
+                document.querySelectorAll('#show-tag-checkbox-container .show-tag-option').forEach(checkbox => {
+                    checkbox.checked = false;
+                });
+
+                if (deleteShowBtn) deleteShowBtn.classList.add('hidden');
+            } else {
+                if (showModalTitle) showModalTitle.textContent = "แก้ไขอนิเมะ";
+                if (showTitleInput) showTitleInput.value = showData.title || '';
+                if (showDescInput) showDescInput.value = showData.description || '';
+                if (showThumbnailInput) showThumbnailInput.value = showData.thumbnailUrl || '';
+                if (showViewCountInput) showViewCountInput.value = showData.viewCount || 0; 
+                if (showCompletedCheckbox) showCompletedCheckbox.checked = showData.isCompleted === true; 
+                if (showStatusSelect) showStatusSelect.value = showData.status || 'published'; 
+                
+                const tags = showData.tags || [];
+                
+                document.querySelectorAll('#show-tag-checkbox-container .show-tag-option').forEach(checkbox => {
+                    checkbox.checked = tags.includes(checkbox.value);
+                });
+
+                if (deleteShowBtn) deleteShowBtn.classList.remove('hidden');
+            }
+            if (showModal) showModal.classList.add('flex');
+        }
+        if (addShowBtn) addShowBtn.addEventListener('click', () => openShowModal('add'));
+        if (closeShowModalBtn) closeShowModalBtn.addEventListener('click', () => showModal.classList.remove('flex'));
+        
+        if (showForm) {
+            showForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                
+                const showStatusSelect = document.getElementById('show-status-select');
+                
+                let tagsArray = [];
+                document.querySelectorAll('.show-tag-option:checked').forEach(checkbox => {
+                    tagsArray.push(checkbox.value);
+                });
+                if (tagsArray.length === 0) {
+                    tagsArray.push('อนิเมะ');
+                }
+                
+                const isCompletedByAdmin = showCompletedCheckbox.checked; 
+                
+                const showData = {
+                    title: showTitleInput.value,
+                    description: showDescInput.value,
+                    thumbnailUrl: showThumbnailInput.value,
+                    viewCount: parseInt(showViewCountInput.value, 10) || 0, 
+                    isCompleted: isCompletedByAdmin, 
+                    tags: tagsArray,
+                    status: showStatusSelect.value || 'published', 
+                    updatedAt: serverTimestamp() 
+                };
+
+                try {
+                    let savedShowId = currentEditingId;
+                    
+                    if (currentEditingId) {
+                        const docRef = doc(getCollectionRef("shows"), currentEditingId);
+                        await updateDoc(docRef, showData);
+                        
+                    } else {
+                        showData.createdAt = serverTimestamp();
+                        showData.viewCount = parseInt(showViewCountInput.value, 10) || 0; 
+                        showData.latestEpisodeNumber = 0; 
+                        showData.latestEpisodeUpdateAt = serverTimestamp(); 
+                        
+                        const newDocRef = await addDoc(getCollectionRef("shows"), showData);
+                        savedShowId = newDocRef.id;
+                    }
+                    if (showForm) showForm.reset();
+                    if (showModal) showModal.classList.remove('flex');
+                    
+                    if (savedShowId === currentShowDetailId) {
+                         const updatedShow = shows.find(s => s.id === savedShowId);
+                         if (updatedShow) {
+                              openShowDetailView(savedShowId); 
+                         }
+                    }
+
+                } catch (error) {
+                    console.error("Error saving show: ", error);
+                }
+            });
+        }
+        
+        if (deleteShowBtn) {
+            deleteShowBtn.addEventListener('click', async () => {
+                if (!currentEditingId) return;
+                
+                openConfirmModal(`คุณแน่ใจหรือไม่ว่าต้องการลบอนิเมะเรื่องนี้? (การดำเนินการนี้จะลบตอนทั้งหมดของอนิเมะเรื่องนี้ด้วย และไม่สามารถย้อนกลับได้)`, 
+                    async () => {
+                        try {
+                            const batch = writeBatch(db);
+                            batch.delete(doc(getCollectionRef("shows"), currentEditingId));
+                            
+                            const episodesQuery = query(getCollectionRef("episodes"), where("showId", "==", currentEditingId));
+                            const episodesSnapshot = await getDocs(episodesQuery);
+                            
+                            episodesSnapshot.forEach(epDoc => {
+                                batch.delete(epDoc.ref);
+                            });
+                            
+                            await batch.commit();
+                            
+                            console.log(`Deleted show ${currentEditingId} and ${episodesSnapshot.size} episodes.`);
+                            
+                            if (showModal) showModal.classList.remove('flex');
+                            
+                            if (currentEditingId === currentShowDetailId) {
+                                currentShowDetailId = null;
+                                renderShowListPanel();
+                            }
+                            
+                        } catch (error) {
+                            console.error("Error during bulk show delete:", error);
+                        } finally {
+                            closeConfirmModal();
+                        }
+                    }
+                );
+            });
+        }
+
+        if (showTableBody) {
+            showTableBody.addEventListener('click', async (e) => {
+                const targetTitle = e.target.closest('.clickable-show-title');
+                if (targetTitle) {
+                    const showId = targetTitle.dataset.id;
+                    openShowDetailView(showId);
+                    e.preventDefault(); 
+                }
+            });
+
+            showTableBody.closest('table').querySelectorAll('.sort-header[data-sort-view="show"]').forEach(header => {
+                header.addEventListener('click', (e) => {
+                    if (e.target.closest('.sort-header') !== header) return; 
+                    
+                    const field = header.dataset.sortField;
+                    handleSort('show', field);
+                });
+            });
+        }
+        
+        // (UNMODIFIED) Detail Panel Buttons
+        if(editShowInDetailBtn) {
+             editShowInDetailBtn.addEventListener('click', async () => {
+                 const showId = editShowInDetailBtn.dataset.id;
+                 if (!showId) return;
+                 const showData = shows.find(s => s.id === showId);
+                 if (showData) {
+                      openShowModal('edit', showData, showId);
+                 }
+             });
+        }
+        if(addEpisodeInDetailBtn) {
+             addEpisodeInDetailBtn.addEventListener('click', () => {
+                 const showId = addEpisodeInDetailBtn.dataset.showId;
+                 if (!showId) return;
+                 
+                 openEpisodeModal('add');
+                 
+                 if (episodeShowSelect) {
+                     episodeShowSelect.value = showId;
+                     episodeShowSelect.disabled = true; 
+                 }
+                 
+                 const episodesForShow = allEpisodes.filter(ep => ep.showId === showId);
+                 let maxEpNum = 0;
+                 episodesForShow.forEach(ep => {
+                     if ((ep.episodeNumber || 0) > maxEpNum) {
+                          maxEpNum = ep.episodeNumber;
+                     }
+                 });
+                 const nextEpNum = maxEpNum + 1;
+                 if (episodeNumberInput) episodeNumberInput.value = nextEpNum;
+                 if (episodeTitleInput) episodeTitleInput.value = `ตอนที่ ${nextEpNum}`;
+             });
+        }
+        if (backToShowListBtn) {
+             backToShowListBtn.addEventListener('click', () => {
+                 currentShowDetailId = null;
+                 renderShowListPanel();
+                 window.location.hash = 'show/anime-list';
+             });
+        }
+        
+        if(episodeListForShowContainer) {
+            episodeListForShowContainer.addEventListener('click', async (e) => {
+                 const target = e.target.closest('.edit-episode-btn');
+                 if (target) {
+                    const episodeId = target.dataset.id;
+                    try {
+                        const docRef = doc(getCollectionRef("episodes"), episodeId);
+                        const docSnap = await getDoc(docRef);
+                        if (docSnap.exists()) {
+                            openEpisodeModal('edit', docSnap.data(), episodeId);
+                            if (episodeShowSelect) {
+                                 episodeShowSelect.disabled = true; 
+                            }
+                        }
+                    } catch (error) {
+                        console.error("Error fetching episode for edit:", error);
+                    }
+                 }
+            });
+        }
+
+
+        // --- UNMODIFIED: URL to Embed Code Converter Function ---
+        function convertToEmbedCode(input) {
+            if (!input) {
+                return ''; 
+            }
+            const trimmedInput = input.trim(); 
+
+            if (trimmedInput.toLowerCase().startsWith('<iframe')) {
+                return trimmedInput;
+            }
+
+            try { 
+                const defaultIframeStart = `<iframe src="`;
+                const defaultIframeEnd = `" frameborder="0" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
+                
+                const url = new URL(trimmedInput); 
+                const hostname = url.hostname.replace('www.', '');
+                let embedSrc = '';
+                
+                if (hostname.includes('ok.ru') || hostname.includes('vk.com')) {
+                    const videoIdMatch = url.pathname.match(/\/video\/(\d+)/);
+                    if (videoIdMatch) {
+                        const videoId = videoIdMatch[1];
+                        embedSrc = `//ok.ru/videoembed/${videoId}?nochat=1&autoplay=1&disable_top_panel=1`;
+                    }
+                }
+                
+                else if (hostname.includes('youtube.com') || hostname.includes('youtu.be')) {
+                    let videoId = url.searchParams.get('v');
+                    if (!videoId && hostname.includes('youtu.be')) {
+                        videoId = url.pathname.substring(1).split('/')[0];
+                    }
+                    if (videoId) {
+                        embedSrc = `https://www.youtube.com/embed/${videoId}?rel=0&autoplay=1&showinfo=0&modestbranding=1`;
+                    }
+                }
+                
+                if (!embedSrc) {
+                    url.searchParams.set('autoplay', '1');
+                    embedSrc = url.href;
+                }
+                
+                if (embedSrc) {
+                    return defaultIframeStart + embedSrc + defaultIframeEnd;
+                } else {
+                    return trimmedInput; 
+                }
+
+            } catch (e) { 
+                console.error("Invalid URL format or conversion error:", e);
+                return trimmedInput;
+            }
+        }
+        // --- END UNMODIFIED FUNCTION ---
+
+
+        // --- Episode (ตอน) Modal Logic ---
+        function openEpisodeModal(mode, episodeData = {}, episodeId = null) {
+            currentEditingId = episodeId;
+            if (mode === 'add') {
+                if (episodeModalTitle) episodeModalTitle.textContent = "เพิ่มตอนใหม่";
+                if (episodeForm) episodeForm.reset();
+                if (deleteEpisodeBtn) deleteEpisodeBtn.classList.add('hidden');
+                if (episodeShowSelect) episodeShowSelect.value = '';
+                if (episodeEmbedInput) episodeEmbedInput.value = '';
+            } else {
+                if (episodeModalTitle) episodeModalTitle.textContent = "แก้ไขตอน";
+                if (episodeTitleInput) episodeTitleInput.value = episodeData.title || '';
+                if (episodeNumberInput) episodeNumberInput.value = episodeData.episodeNumber || '';
+                if (episodeEmbedInput) episodeEmbedInput.value = episodeData.embedCode || '';
+                if (episodeShowSelect) episodeShowSelect.value = episodeData.showId || '';
+                if (deleteEpisodeBtn) deleteEpisodeBtn.classList.remove('hidden');
+            }
+            if (episodeShowSelect) {
+                 if (mode === 'edit' && !currentShowDetailId) {
+                      episodeShowSelect.disabled = false;
+                 } else if (mode === 'edit' && currentShowDetailId) {
+                      episodeShowSelect.disabled = true;
+                 } else if (mode === 'add' && !currentShowDetailId) {
+                      episodeShowSelect.disabled = false;
+                 }
+            }
+
+
+            if (episodeModal) episodeModal.classList.add('flex');
+        }
+        
+        if (closeEpisodeModalBtn) closeEpisodeModalBtn.addEventListener('click', () => {
+             if (episodeShowSelect) episodeShowSelect.disabled = false;
+             episodeModal.classList.remove('flex');
+        });
+        
+        if (episodeForm) {
+            episodeForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                
+                const rawEmbedInput = episodeEmbedInput.value;
+                const embedCodeToSave = convertToEmbedCode(rawEmbedInput);
+
+                const episodeData = {
+                    title: episodeTitleInput.value,
+                    episodeNumber: parseInt(episodeNumberInput.value, 10) || 0,
+                    embedCode: embedCodeToSave, 
+                    showId: episodeShowSelect.value,
+                };
+                
+                const batch = writeBatch(db); 
+                let originalShowId = episodeData.showId; 
+
+                if (!episodeData.showId) {
+                    console.error("Please select a show.");
+                    return;
+                }
+
+                try {
+                    if (currentEditingId) {
+                        const docRef = doc(getCollectionRef("episodes"), currentEditingId);
+                        const oldData = allEpisodes.find(ep => ep.id === currentEditingId);
+                        
+                        originalShowId = oldData ? oldData.showId : episodeData.showId;
+
+                        const updateData = { ...episodeData };
+                        updateData.updatedAt = serverTimestamp(); 
+
+                        const wasReportedOrBroken = oldData && 
+                            (oldData.status === 'broken' || oldData.status === 'user_reported');
+
+                        if (wasReportedOrBroken) {
+                            updateData.status = deleteField(); 
+                            console.log(`Cleared status for episode ${currentEditingId} after Admin edit.`);
+                            
+                            const reportsQuery = query(getCollectionRef("reports"), where("episodeId", "==", currentEditingId));
+                            const reportsSnapshot = await getDocs(reportsQuery);
+
+                            reportsSnapshot.forEach(reportDoc => {
+                                batch.delete(reportDoc.ref);
+                            });
+                            console.log(`Deleted ${reportsSnapshot.size} associated reports.`);
+                        } 
+                        
+                        batch.update(docRef, updateData);
+                        
+                        await batch.commit();
+
+                    } else {
+                        episodeData.createdAt = serverTimestamp();
+                        episodeData.updatedAt = serverTimestamp(); 
+                        await addDoc(getCollectionRef("episodes"), episodeData);
+                    }
+                    
+                    await updateMaxEpisodeAndStatus(episodeData.showId); 
+                    if (episodeData.showId !== originalShowId) {
+                         await updateMaxEpisodeAndStatus(originalShowId);
+                    }
+                    
+                    if (episodeModal) episodeModal.classList.remove('flex');
+                    
+                    if (episodeEmbedInput) episodeEmbedInput.value = embedCodeToSave; 
+                    
+                    if (episodeShowSelect) episodeShowSelect.disabled = false;
+
+                } catch (error) {
+                    console.error("Error saving episode and clearing reports: ", error);
+                }
+            });
+        }
+        
+        if (deleteEpisodeBtn) {
+            deleteEpisodeBtn.addEventListener('click', async () => {
+                if (!currentEditingId) return;
+                
+                openConfirmModal(`คุณแน่ใจหรือไม่ว่าต้องการลบตอนนี้? (การดำเนินการนี้ไม่สามารถย้อนกลับได้)`,
+                    async () => {
+                        try {
+                            const docSnap = await getDoc(doc(getCollectionRef("episodes"), currentEditingId));
+                            const showId = docSnap.data().showId;
+                            
+                            await deleteDoc(doc(getCollectionRef("episodes"), currentEditingId));
+                            
+                            if (showId) {
+                                await updateMaxEpisodeAndStatus(showId);
+                            }
+
+                            if (episodeModal) episodeModal.classList.remove('flex');
+                            if (episodeShowSelect) episodeShowSelect.disabled = false;
+                        } catch (error) {
+                            console.error("Error deleting episode: ", error);
+                        } finally {
+                            closeConfirmModal();
+                        }
+                    }
+                );
+            });
+        }
+        
+        
+        // --- Banner Modal Logic ---
+        function openBannerModal(mode, bannerData = {}, bannerId = null) {
+            currentEditingId = bannerId;
+            if (mode === 'add') {
+                if (bannerModalTitle) bannerModalTitle.textContent = "เพิ่มแบนเนอร์ (Banner) ใหม่";
+                if (bannerForm) bannerForm.reset();
+                if (deleteBannerBtn) deleteBannerBtn.classList.add('hidden');
+                if (bannerOrderIndexInput) bannerOrderIndexInput.value = 0; 
+            } else {
+                if (bannerModalTitle) bannerModalTitle.textContent = "แก้ไขแบนเนอร์ (Banner)";
+                if (bannerShowSelect) bannerShowSelect.value = bannerData.showId || '';
+                if (bannerImageUrlInput) bannerImageUrlInput.value = bannerData.bannerImageUrl || '';
+                if (bannerOrderIndexInput) bannerOrderIndexInput.value = bannerData.orderIndex || 0; 
+                if (deleteBannerBtn) deleteBannerBtn.classList.remove('hidden');
+            }
+            if (bannerModal) bannerModal.classList.add('flex');
+        }
+        if (addBannerBtn) addBannerBtn.addEventListener('click', () => openBannerModal('add'));
+        if (closeBannerModalBtn) closeBannerModalBtn.addEventListener('click', () => bannerModal.classList.remove('flex'));
+
+        if (bannerForm) {
+            bannerForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                
+                const bannerData = {
+                    showId: bannerShowSelect.value,
+                    bannerImageUrl: bannerImageUrlInput.value,
+                    orderIndex: parseInt(bannerOrderIndexInput.value, 10) || 0, 
+                    updatedAt: serverTimestamp()
+                };
+
+                if (!bannerData.showId || !bannerData.bannerImageUrl) {
+                    console.error("Please select a show and provide an image URL.");
+                    return;
+                }
+
+                try {
+                    if (currentEditingId) {
+                        const docRef = doc(getCollectionRef("banners"), currentEditingId);
+                        await updateDoc(docRef, bannerData);
+                    } else {
+                        bannerData.createdAt = serverTimestamp();
+                        await addDoc(getCollectionRef("banners"), bannerData);
+                    }
+                    if (bannerForm) bannerForm.reset();
+                    if (bannerModal) bannerModal.classList.remove('flex');
+                } catch (error) {
+                    console.error("Error saving banner: ", error);
+                }
+            });
+        }
+        
+        if (deleteBannerBtn) {
+            deleteBannerBtn.addEventListener('click', async () => {
+                if (!currentEditingId) return;
+                
+                openConfirmModal(`คุณแน่ใจหรือไม่ว่าต้องการลบแบนเนอร์นี้?`, 
+                    async () => {
+                        try {
+                            await deleteDoc(doc(getCollectionRef("banners"), currentEditingId));
+                            if (bannerModal) bannerModal.classList.remove('flex');
+                        } catch (error) {
+                            console.error("Error deleting banner: ", error);
+                        } finally {
+                            closeConfirmModal();
+                        }
+                    }
+                );
+            });
+        }
+
+        if (bannerTableBody) {
+            bannerTableBody.addEventListener('click', async (e) => {
+                if (e.target.classList.contains('edit-banner-btn')) {
+                    const bannerId = e.target.dataset.id;
+                    try {
+                        const docRef = doc(getCollectionRef("banners"), bannerId);
+                        const docSnap = await getDoc(docRef);
+                        if (docSnap.exists()) {
+                            openBannerModal('edit', docSnap.data(), bannerId);
+                        }
+                    } catch (error) {
+                        console.error("Error fetching banner for edit:", error);
+                    }
+                }
+            });
+            bannerTableBody.closest('table').querySelectorAll('.sort-header[data-sort-view="banner"]').forEach(header => {
+                header.addEventListener('click', (e) => {
+                    if (e.target.closest('.sort-header') !== header) return; 
+                    
+                    const field = header.dataset.sortField;
+                    handleSort('banner', field);
+                });
+            });
+        }
+        
+        // --- Tag Modal Logic ---
+        function openTagModal(mode, tagData = {}, tagId = null) {
+            currentEditingId = tagId;
+            if (mode === 'add') {
+                if (tagModalTitle) tagModalTitle.textContent = "เพิ่ม Tag ใหม่";
+                if (tagForm) tagForm.reset();
+                if (deleteTagBtn) deleteTagBtn.classList.add('hidden');
+            } else {
+                if (tagModalTitle) tagModalTitle.textContent = "แก้ไข Tag";
+                if (tagNameInput) tagNameInput.value = tagData.name || '';
+                if (deleteTagBtn) deleteTagBtn.classList.remove('hidden');
+            }
+            if (tagModal) tagModal.classList.add('flex');
+        }
+        
+        if (addTagBtn) addTagBtn.addEventListener('click', () => openTagModal('add'));
+        if (closeTagModalBtn) closeTagModalBtn.addEventListener('click', () => tagModal.classList.remove('flex'));
+
+        if (tagForm) {
+            tagForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                
+                const tagName = tagNameInput.value.trim();
+                if (!tagName) return;
+
+                const tagData = {
+                    name: tagName,
+                    updatedAt: serverTimestamp()
+                };
+
+                try {
+                    if (currentEditingId) {
+                        const docRef = doc(getCollectionRef("tags"), currentEditingId);
+                        await updateDoc(docRef, tagData);
+                    } else {
+                        tagData.createdAt = serverTimestamp();
+                        await addDoc(getCollectionRef("tags"), tagData);
+                    }
+                    if (tagForm) tagForm.reset();
+                    if (tagModal) tagModal.classList.remove('flex');
+                } catch (error) {
+                    console.error("Error saving tag: ", error);
+                }
+            });
+        }
+        
+        if (deleteTagBtn) {
+            deleteTagBtn.addEventListener('click', async () => {
+                if (!currentEditingId) return;
+                
+                openConfirmModal(`คุณแน่ใจหรือไม่ว่าต้องการลบ Tag นี้? (ชื่อ Tag นี้จะถูกลบออกจากอนิเมะทุกเรื่อง)`, 
+                    async () => {
+                        try {
+                            const tagName = tagNameInput.value.trim(); 
+                            
+                            await deleteDoc(doc(getCollectionRef("tags"), currentEditingId));
+                            
+                            if (tagName) {
+                                console.log(`Attempting to remove tag '${tagName}' from all shows...`);
+                                const showsWithTagQuery = query(getCollectionRef("shows"), where("tags", "array-contains", tagName));
+                                const showsSnapshot = await getDocs(showsWithTagQuery);
+                                
+                                const batch = writeBatch(db);
+                                showsSnapshot.forEach(showDoc => {
+                                    const currentTags = showDoc.data().tags || [];
+                                    const newTags = currentTags.filter(t => t !== tagName);
+                                    batch.update(showDoc.ref, { 
+                                        tags: newTags,
+                                        updatedAt: serverTimestamp() 
+                                    });
+                                });
+                                await batch.commit();
+                                console.log(`Removed tag '${tagName}' from ${showsSnapshot.size} shows.`);
+                            }
+
+
+                            if (tagModal) tagModal.classList.remove('flex');
+                        } catch (error) {
+                            console.error("Error deleting tag: ", error);
+                        } finally {
+                            closeConfirmModal();
+                        }
+                    }
+                );
+            });
+        }
+        
+        if (tagTableBody) {
+             tagTableBody.addEventListener('click', async (e) => {
+                if (e.target.classList.contains('edit-tag-btn')) {
+                    const tagId = e.target.dataset.id;
+                    const tagData = allTags.find(t => t.id === tagId);
+                    if (tagData) {
+                        openTagModal('edit', tagData, tagId);
+                    }
+                }
+            });
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            showSearchInput = document.getElementById('show-search-input');
+            reportSearchInput = document.getElementById('report-search-input'); 
+            tagSearchInput = document.getElementById('tag-search-input'); 
+
+            if (showSearchInput) {
+                showSearchInput.addEventListener('input', renderShowTable);
+            }
+            if (reportSearchInput) { 
+                reportSearchInput.addEventListener('input', renderReportTable);
+            }
+            if (tagSearchInput) { 
+                tagSearchInput.addEventListener('input', renderTagTable);
+            }
+            
+            if (episodeNumberInput && episodeTitleInput) {
+                episodeNumberInput.addEventListener('input', () => {
+                    const epNumber = episodeNumberInput.value;
+                    if (epNumber) {
+                        episodeTitleInput.value = `ตอนที่ ${epNumber}`;
+                    } else {
+                        episodeTitleInput.value = '';
+                    }
+                });
+            }
+
+            // (MODIFIED) Entry point now uses setupAdminApp
+            setupAdminApp(); 
+            
+            let initialViewId = 'dashboard'; 
+            let initialSubViewId = 'anime-list';
+
+            const hash = window.location.hash.substring(1);
+
+            if (hash) {
+                if (hash.startsWith('show/')) {
+                    initialViewId = 'show';
+                    const sub = hash.substring(5); 
+                    if (['anime-list', 'tag-list'].includes(sub)) {
+                        initialSubViewId = sub;
+                    }
+                } else if (['dashboard', 'banner', 'report', 'tag'].includes(hash)) { 
+                    initialViewId = hash;
+                    if (hash === 'tag') {
+                         initialViewId = 'show';
+                         initialSubViewId = 'tag-list';
+                    }
+                }
+            }
+            
+            switchView(initialViewId); 
+            
+            if (initialViewId === 'show') {
+                switchSubView(initialSubViewId);
+            }
+
+            document.body.addEventListener('click', (e) => {
+                 const target = e.target.closest('.sub-nav-btn');
+                 if (target) {
+                    e.preventDefault(); 
+                    const subViewId = target.dataset.target;
+                    
+                    const newHash = `show/${subViewId}`;
+                    window.location.hash = newHash; 
+
+                    switchSubView(subViewId); 
+                 }
+            });
+        });
+
+    </script>
+
+    <div id="loading-indicator" class="flex items-center justify-center min-h-screen">
+        <p class="text-2xl text-gray-400">กำลังโหลดแผงควบคุม...</p>
+    </div>
+
+    <div id="login-view" class="hidden flex items-center justify-center min-h-screen">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-xl w-full max-w-sm">
+            <h2 class="text-3xl font-bold text-white text-center mb-6">Admin Login</h2>
+            <form id="login-form" class="space-y-4">
+                <div>
+                    <label for="login-email" class="block text-sm font-medium text-gray-300 mb-1">Email</label>
+                    <input type="email" id="login-email" required class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500">
+                </div>
+                <div>
+                    <label for="login-password" class="block text-sm font-medium text-gray-300 mb-1">Password</label>
+                    <input type="password" id="login-password" required class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500">
+                </div>
+                <p id="login-error" class="text-red-400 text-sm text-center"></p>
+                <button type="submit" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-6 rounded-lg">
+                    ล็อกอิน
+                </button>
+            </form>
+        </div>
+    </div>
+
+
+    <div id="main-content" class="hidden">
+
+        <header class="bg-gray-800 shadow-md sticky top-0 z-40">
+            <div class="container mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+                <a href="admin.html" class="text-2xl font-bold text-white">ANI-END Admin Panel</a>
+                <button id="logout-button" class="text-gray-300 hover:text-white text-sm font-medium">
+                    <i class="ri-logout-box-r-line mr-1"></i>
+                    ล็อกเอาต์
+                </button>
+            </div>
+            
+            <div class="container mx-auto px-4 sm:px-6 lg:px-8">
+                <nav class="flex flex-row space-x-2 pt-2 pb-3 border-t border-gray-700/50 overflow-x-auto">
+                    
+                    <button id="show-dashboard-btn" class="flex items-center space-x-2 px-4 py-2 rounded-lg text-gray-300 hover:bg-gray-700 hover:text-white font-medium flex-shrink-0">
+                        <i class="ri-dashboard-line"></i>
+                        <span>Dashboard</span>
+                    </button>
+                    
+                    <button id="show-banner-list-btn" class="flex items-center space-x-2 px-4 py-2 rounded-lg text-gray-300 hover:bg-gray-700 hover:text-white font-medium flex-shrink-0">
+                        <i class="ri-image-line"></i>
+                        <span>แบนเนอร์ (Banner)</span>
+                    </button>
+                    <button id="show-show-list-btn" class="flex items-center space-x-2 px-4 py-2 rounded-lg text-gray-300 hover:bg-gray-700 hover:text-white font-medium flex-shrink-0">
+                        <i class="ri-play-list-line"></i>
+                        <span>อนิเมะ (Anime)</span>
+                    </button>
+                    <button id="show-report-list-btn" class="relative flex items-center space-x-2 px-4 py-2 rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 font-medium flex-shrink-0">
+                        <i class="ri-flag-line"></i>
+                        <span>รายงาน (Reports)</span>
+                        <span id="report-count-badge" class="hidden absolute -top-2 -right-2 w-5 h-5 bg-red-600 text-white text-xs font-bold rounded-full flex items-center justify-center border-2 border-gray-800">
+                            0
+                        </span>
+                    </button>
+                </nav>
+            </div>
+        </header>
+
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8 py-6 relative">
+            
+            <div id="bulk-action-bar-shows" class="hidden sticky top-[125px] z-30 bg-gray-900 border border-gray-700 rounded-lg shadow-lg mb-6 p-4 flex items-center justify-between">
+                <div class="flex items-center space-x-4">
+                    <span id="selected-shows-count" class="font-bold text-white">เลือก 0 รายการ</span>
+                </div>
+                <button id="bulk-delete-shows-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg text-sm flex items-center space-x-2">
+                    <i class="ri-delete-bin-line"></i>
+                    <span>ลบรายการที่เลือก</span>
+                </button>
+            </div>
+
+
+            <main class="flex-1">
+                
+                <div id="dashboard-view" class="hidden">
+                    <h2 class="text-3xl font-bold text-white mb-6">ภาพรวมระบบ (Dashboard)</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                        
+                        <div class="bg-gray-800 p-6 rounded-lg shadow-xl border-l-4 border-blue-500">
+                            <div class="flex items-center justify-between">
+                                <p class="text-sm font-medium text-gray-400 uppercase">จำนวนอนิเมะทั้งหมด</p>
+                                <i class="ri-play-list-line text-2xl text-blue-500"></i>
+                            </div>
+                            <p id="stat-shows" class="text-3xl font-extrabold text-white mt-1">0</p>
+                        </div>
+
+                        <div class="bg-gray-800 p-6 rounded-lg shadow-xl border-l-4 border-green-500">
+                            <div class="flex items-center justify-between">
+                                <p class="text-sm font-medium text-gray-400 uppercase">จำนวนตอนทั้งหมด</p>
+                                <i class="ri-movie-2-line text-2xl text-green-500"></i>
+                            </div>
+                            <p id="stat-episodes" class="text-3xl font-extrabold text-white mt-1">0</p>
+                        </div>
+
+                        <div class="bg-gray-800 p-6 rounded-lg shadow-xl border-l-4 border-yellow-500">
+                            <div class="flex items-center justify-between">
+                                <p class="text-sm font-medium text-gray-400 uppercase">ยอดเข้าชมรวม</p>
+                                <i class="ri-eye-line text-2xl text-yellow-500"></i>
+                            </div>
+                            <p id="stat-views" class="text-3xl font-extrabold text-white mt-1">0</p>
+                        </div>
+
+                        <div class="bg-gray-800 p-6 rounded-lg shadow-xl border-l-4 border-red-500">
+                            <div class="flex items-center justify-between">
+                                <p class="text-sm font-medium text-gray-400 uppercase">รายงานปัญหาที่ค้างอยู่</p>
+                                <i class="ri-flag-line text-2xl text-red-500"></i>
+                            </div>
+                            <p id="stat-reports" class="text-3xl font-extrabold text-white mt-1">0</p>
+                        </div>
+
+                    </div>
+                </div>
+
+                <div id="banner-list-view" class="hidden">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-3xl font-bold text-white">รายการแบนเนอร์ (Banner)</h2>
+                        <button id="add-banner-btn" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2">
+                            <i class="ri-add-line"></i>
+                            <span>เพิ่มแบนเนอร์</span>
+                        </button>
+                    </div>
+                    
+                    <div id="drag-status-message" class="hidden bg-blue-800/80 border border-blue-700 text-white p-3 rounded-lg mb-4 text-sm font-medium flex items-center">
+                         <i class="ri-drag-move-line mr-2 text-xl"></i> คุณกำลังอยู่ในโหมดจัดเรียงลำดับแบนเนอร์ (Drag & Drop)
+                    </div>
+
+                    <div class="bg-gray-800 rounded-lg shadow-lg overflow-hidden overflow-x-auto">
+                        <table class="w-full table-fixed min-w-[900px]"> <thead class="bg-gray-900">
+                                <tr>
+                                    <th class="w-20 py-3 px-4 text-center text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="orderIndex" data-sort-view="banner">
+                                        ลำดับ
+                                    </th>
+                                    <th class="w-1/4 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">รูปแบนเนอร์</th>
+                                    <th class="w-1/4 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="showTitle" data-sort-view="banner">
+                                        เรื่องที่ลิงก์
+                                    </th>
+                                    <th class="w-1/4 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="createdAt" data-sort-view="banner">
+                                        วันที่สร้าง
+                                    </th>
+                                    <th class="w-1/4 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="updatedAt" data-sort-view="banner">
+                                        วันที่อัปเดต
+                                    </th>
+                                    <th class="w-24 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="banner-table-body" class="divide-y divide-gray-700">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="show-list-view" class="hidden">
+                    <div class="flex space-x-6 border-b border-gray-700 mb-6">
+                        <button id="sub-nav-show-list" data-target="anime-list" class="sub-nav-btn pb-2 text-2xl font-bold text-white border-b-2 border-blue-500 transition-colors duration-150">
+                            รายการอนิเมะ
+                        </button>
+                        <button id="sub-nav-tag-list" data-target="tag-list" class="sub-nav-btn pb-2 text-2xl font-medium text-gray-400 hover:text-white border-b-2 border-transparent hover:border-gray-500 transition-colors duration-150">
+                            จัดการ Tags
+                        </button>
+                    </div>
+                    
+                    <div id="anime-list-wrapper" class="">
+                        
+                        <div id="show-list-panel">
+                            <div class="flex flex-wrap gap-4 justify-between items-center mb-6">
+                                
+                                <div class="flex items-center space-x-2">
+                                    <button id="status-published-btn" class="status-btn bg-blue-600 text-white font-medium py-2 px-4 rounded-lg text-sm flex-shrink-0">
+                                        ฉบับเผยแพร่ (Published)
+                                    </button>
+                                    <button id="status-draft-btn" class="status-btn bg-gray-700 text-gray-300 font-medium hover:bg-gray-600 py-2 px-4 rounded-lg text-sm flex-shrink-0">
+                                        ฉบับร่าง (Draft)
+                                    </button>
+                                </div>
+                                
+                                <div class="flex items-center space-x-4 ml-auto"> <input type="text" id="show-search-input" placeholder="ค้นหาอนิเมะ..." class="bg-gray-700 border border-gray-600 text-white rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <button id="add-show-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2 flex-shrink-0">
+                                        <i class="ri-add-line"></i>
+                                        <span>เพิ่มเรื่อง</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="bg-gray-800 rounded-lg shadow-lg overflow-x-auto">
+                                <table class="w-full table-fixed min-w-[1000px]"> <thead class="bg-gray-900">
+                                        <tr>
+                                            <th class="w-16 py-3 px-4 text-center">
+                                                <input type="checkbox" id="show-select-all" class="admin-checkbox">
+                                            </th>
+                                            <th class="w-24 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">ปก</th>
+                                            <th class="w-auto py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="title" data-sort-view="show">
+                                                ชื่อเรื่อง
+                                            </th>
+                                            <th class="w-1/4 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">Tags</th>
+                                            <th class="w-24 py-3 px-4 text-center text-sm font-semibold text-gray-300 uppercase">จำนวนตอน</th> 
+                                            <th class="w-24 py-3 px-4 text-center text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="viewCount" data-sort-view="show">
+                                                ยอดเข้าชม
+                                            </th>
+                                            <th class="w-24 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="updatedAt" data-sort-view="show">
+                                                รายละเอียดล่าสุด
+                                            </th>
+                                            <th class="w-24 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="latestEpisodeUpdateAt" data-sort-view="show">
+                                                อัปเดตตอนล่าสุด
+                                            </th>
+                                            </tr>
+                                    </thead>
+                                    <tbody id="show-table-body" class="divide-y divide-gray-700">
+                                        </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div id="show-detail-panel" class="hidden">
+                            <button id="back-to-show-list-btn" class="mb-4 text-gray-400 hover:text-white flex items-center">
+                                <i class="ri-arrow-left-line mr-2"></i> กลับไปรายการอนิเมะ
+                            </button>
+
+                            <div class="bg-gray-800 p-6 rounded-lg shadow-xl mb-6 flex items-start space-x-6">
+                                <img id="show-detail-thumbnail" src="https://placehold.co/100x150/333/fff?text=No+Img" alt="Thumbnail" class="w-24 h-36 object-cover rounded-lg flex-shrink-0">
+                                <div class="flex-1">
+                                    <h2 id="show-detail-title" class="text-3xl font-bold text-white mb-2">ชื่ออนิเมะ</h2>
+                                    <p class="text-sm text-gray-400 mb-4">คลิก "แก้ไขรายละเอียด" เพื่อดู/ปรับปรุงข้อมูลเรื่อง Tags และรูปปก</p>
+                                    <button id="edit-show-in-detail-btn" data-id="" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2 text-sm">
+                                        <i class="ri-pencil-line"></i>
+                                        <span>แก้ไขรายละเอียด</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <h3 class="text-2xl font-bold text-white mb-4 mt-8">รายการตอน (Episodes)</h3>
+                            <div class="flex justify-end mb-4">
+                                <button id="add-episode-in-detail-btn" data-show-id="" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2">
+                                    <i class="ri-add-line"></i>
+                                    <span>เพิ่มตอนใหม่</span>
+                                </button>
+                            </div>
+                            
+                            <div class="bg-gray-800 rounded-lg shadow-lg overflow-x-auto">
+                                <div id="episode-list-for-show-container" class="min-w-full">
+                                    <p class="p-6 text-center text-gray-400">กำลังโหลดรายการตอน...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="tag-list-wrapper" class="hidden">
+                        <div class="flex flex-wrap gap-4 justify-between items-center mb-6">
+                            <div class="flex items-center space-x-4 ml-auto"> <input type="text" id="tag-search-input" placeholder="ค้นหา Tag..." class="bg-gray-700 border border-gray-600 text-white rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <button id="add-tag-btn" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg flex items-center space-x-2 flex-shrink-0">
+                                    <i class="ri-add-line"></i>
+                                    <span>เพิ่ม Tag</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="bg-gray-800 rounded-lg shadow-lg overflow-x-auto">
+                            <table class="w-full table-fixed min-w-[768px]">
+                                <thead class="bg-gray-900">
+                                    <tr>
+                                        <th class="w-1/3 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">ชื่อ Tag</th>
+                                        <th class="w-auto py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">Tag ID</th>
+                                        <th class="w-1/4 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">วันที่สร้าง</th>
+                                        <th class="w-32 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">จัดการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tag-table-body" class="divide-y divide-gray-700">
+                                    </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="report-list-view" class="hidden">
+                    <div class="flex flex-wrap gap-4 justify-between items-center mb-6">
+                        <h2 class="text-3xl font-bold text-white">รายการแจ้งปัญหา (Reports)</h2>
+                        <div class="flex items-center space-x-4">
+                            <input type="text" id="report-search-input" placeholder="ค้นหาชื่อตอน หรือ ชื่อเรื่อง..." class="bg-gray-700 border border-gray-600 text-white rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-red-500">
+                        </div>
+                    </div>
+                    
+                    <div class="bg-gray-800 rounded-lg shadow-lg overflow-x-auto">
+                        <table class="w-full table-fixed min-w-[768px]">
+                            <thead class="bg-gray-900">
+                                <tr>
+                                    <th class="w-24 py-3 px-4 text-center text-sm font-semibold text-gray-300 uppercase">รายงาน (ครั้ง)</th>
+                                    
+                                    <th class="w-auto py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase sort-header" data-sort-field="createdAt" data-sort-view="report">
+                                        ชื่อตอน (ที่ถูกรายงาน)
+                                    </th>
+                                    <th class="w-1/3 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">เรื่อง</th>
+                                    <th class="w-1/3 py-3 px-4 text-left text-sm font-semibold text-gray-300 uppercase">จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="report-table-body" class="divide-y divide-gray-700">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+            </main>
+        </div>
+    </div>
+
+
+    <div id="episode-modal" class="modal fixed inset-0 z-50 bg-black/70 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <form id="episode-form">
+                <div class="flex justify-between items-center p-5 border-b border-gray-700">
+                    <h3 id="episode-modal-title" class="text-2xl font-bold text-white">เพิ่มตอนใหม่</h3>
+                    <button type="button" id="close-episode-modal" class="text-gray-400 hover:text-white">
+                        <i class="ri-close-line text-2xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <div>
+                        <label for="episode-show-select" class="block text-sm font-medium text-gray-300 mb-1">เรื่อง *</label>
+                        <select id="episode-show-select" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500" required>
+                            <option value="">-- เลือกเรื่อง --</option>
+                            </select>
+                    </div>
+                    <div>
+                        <label for="episode-number" class="block text-sm font-medium text-gray-300 mb-1">ตอนที่ (Episode Number) *</label>
+                        <input type="number" id="episode-number" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500" required>
+                    </div>
+                    <div>
+                        <label for="episode-title" class="block text-sm font-medium text-gray-300 mb-1">ชื่อตอน (Title) *</label>
+                        <input type="text" id="episode-title" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500" placeholder="เช่น ตอนที่ 1: การเริ่มต้น" required>
+                    </div>
+                    
+                    <div>
+                        <label for="episode-embed-code" class="block text-sm font-medium text-gray-300 mb-1">ลิงก์วิดีโอ (URL) หรือ Embed Code *</label>
+                        <textarea id="episode-embed-code" rows="4" placeholder="เช่น https://ok.ru/video/7229912320757 หรือ https://youtu.be/..." class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-green-500" required></textarea>
+                    </div>
+
+                </div>
+                <div class="flex items-center justify-between p-5 border-t border-gray-700">
+                    <button type="button" id="delete-episode-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg hidden">
+                        ลบตอน
+                    </button>
+                    <button type="submit" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-6 rounded-lg">
+                        บันทึก
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="show-modal" class="modal fixed inset-0 z-50 bg-black/70 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <form id="show-form">
+                <div class="flex justify-between items-center p-5 border-b border-gray-700">
+                    <h3 id="show-modal-title" class="text-2xl font-bold text-white">เพิ่มอนิเมะใหม่</h3>
+                    <button type="button" id="close-show-modal" class="text-gray-400 hover:text-white">
+                        <i class="ri-close-line text-2xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <div>
+                        <label for="show-title" class="block text-sm font-medium text-gray-300 mb-1">ชื่อเรื่อง (Title) *</label>
+                        <input type="text" id="show-title" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                    <div>
+                        <label for="show-description" class="block text-sm font-medium text-gray-300 mb-1">คำอธิบาย (Description)</label>
+                        <textarea id="show-description" rows="3" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                    </div>
+                    <div>
+                        <label for="show-thumbnail" class="block text-sm font-medium text-gray-300 mb-1">URL รูปปก (Thumbnail) *</label>
+                        <input type="url" id="show-thumbnail" placeholder="https://..." class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                    
+                    <div>
+                        <label for="show-view-count" class="block text-sm font-medium text-gray-300 mb-1">ยอดเข้าชม (View Count)</label>
+                        <input type="number" id="show-view-count" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" value="0">
+                    </div>
+                    
+                    <div>
+                        <label for="show-status-select" class="block text-sm font-medium text-gray-300 mb-1">สถานะการเผยแพร่</label>
+                        <select id="show-status-select" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="published">เผยแพร่ (Published)</option>
+                            <option value="draft">ฉบับร่าง (Draft)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-300 mb-1">สถานะจบ</label>
+                        <div class="flex items-center space-x-2">
+                             <input type="checkbox" id="show-completed-checkbox" class="h-5 w-5 bg-gray-700 border-gray-600 rounded text-green-500 focus:ring-green-500">
+                            <label for="show-completed-checkbox" class="text-gray-200">จบแล้ว (Completed)</label>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-300 mb-1">Tags</label>
+                        <div id="show-tag-checkbox-container" class="flex flex-wrap gap-x-6 gap-y-2 mt-2">
+                            </div>
+                        <p class="text-xs text-gray-400 mt-2">หากต้องการเพิ่ม/แก้ไข Tag โปรดไปที่เมนู "อนิเมะ" > "จัดการ Tags"</p>
+                    </div>
+
+                </div>
+                <div class="flex items-center justify-between p-5 border-t border-gray-700">
+                    <button type="button" id="delete-show-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg hidden">
+                        ลบอนิเมะ
+                    </button>
+                    <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-lg">
+                        บันทึก
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="banner-modal" class="modal fixed inset-0 z-50 bg-black/70 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <form id="banner-form">
+                <div class="flex justify-between items-center p-5 border-b border-gray-700">
+                    <h3 id="banner-modal-title" class="text-2xl font-bold text-white">เพิ่มแบนเนอร์ (Banner) ใหม่</h3>
+                    <button type="button" id="close-banner-modal" class="text-gray-400 hover:text-white">
+                        <i class="ri-close-line text-2xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <div>
+                        <label for="banner-order-index" class="block text-sm font-medium text-gray-300 mb-1">ลำดับการแสดง (Order Index) *</label>
+                        <input type="number" id="banner-order-index" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500" value="0" required>
+                        <p class="text-xs text-gray-400 mt-1">ใช้กำหนดลำดับการแสดงผลบนหน้าแรก (เลขน้อยจะอยู่ด้านหน้า)</p>
+                    </div>
+                    
+                    <div>
+                        <label for="banner-show-select" class="block text-sm font-medium text-gray-300 mb-1">เรื่อง (Show) *</label>
+                        <select id="banner-show-select" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500" required>
+                            <option value="">-- เลือกเรื่องที่จะลิงก์ --</option>
+                            </select>
+                    </div>
+                    <div>
+                        <label for="banner-image-url" class="block text-sm font-medium text-gray-300 mb-1">URL รูปแบนเนอร์ (ขนาด 10:3) *</label>
+                        <input type="url" id="banner-image-url" placeholder="https://.../banner_image.jpg" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500" required>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between p-5 border-t border-gray-700">
+                    <button type="button" id="delete-banner-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg hidden">
+                        ลบแบนเนอร์
+                    </button>
+                    <button type="submit" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-6 rounded-lg">
+                        บันทึก
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <div id="tag-modal" class="modal fixed inset-0 z-50 bg-black/70 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto">
+            <form id="tag-form">
+                <div class="flex justify-between items-center p-5 border-b border-gray-700">
+                    <h3 id="tag-modal-title" class="text-2xl font-bold text-white">เพิ่ม Tag ใหม่</h3>
+                    <button type="button" id="close-tag-modal" class="text-gray-400 hover:text-white">
+                        <i class="ri-close-line text-2xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <div>
+                        <label for="tag-name" class="block text-sm font-medium text-gray-300 mb-1">ชื่อ Tag (Name) *</label>
+                        <input type="text" id="tag-name" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="เช่น อนิเมะญี่ปุ่น" required>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between p-5 border-t border-gray-700">
+                    <button type="button" id="delete-tag-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg hidden">
+                        ลบ Tag
+                    </button>
+                    <button type="submit" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 px-6 rounded-lg">
+                        บันทึก
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <div id="confirm-modal" class="modal fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-sm">
+            <div class="p-6">
+                <h3 class="text-xl font-bold text-white mb-4">ยืนยันการดำเนินการ</h3>
+                <p id="confirm-modal-text" class="text-gray-300 mb-6">คุณแน่ใจหรือไม่?</p>
+                <div class="flex justify-end space-x-4">
+                    <button type="button" id="confirm-modal-cancel-btn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg">
+                        ยกเลิก
+                    </button>
+                    <button type="button" id="confirm-modal-confirm-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg">
+                        ยืนยัน
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+</body>
+</html>
